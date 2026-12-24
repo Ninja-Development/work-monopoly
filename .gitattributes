@@ -1,0 +1,2 @@
+# Store text as LF everywhere (the repo, and the working copy on Windows) so diffs stay clean.
+* text=auto eol=lf
