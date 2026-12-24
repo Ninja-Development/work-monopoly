@@ -162,7 +162,8 @@ describe('bankruptcy to a player', () => {
     const r = act(state, ann, { type: 'declare_bankruptcy' });
     expect(r.state.phase).toBe('finished');
     expect(r.state.winnerId).toBe(bob);
-    expect(r.events.at(-1)).toEqual({ type: 'game_over', winnerId: bob });
+    expect(r.events.at(-1)).toMatchObject({ type: 'game_over', winnerId: bob });
+    expect(r.state.placements.map((p) => [p.playerId, p.place, p.points])).toEqual([[bob, 1, 4], [ann, 2, 0]]); // last of two earns nothing
     expect(availableActions(r.state, bob)).toEqual([]);
   });
 

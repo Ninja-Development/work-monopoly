@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ActionType, EngineErrorCode, GamePhase } from '../engine/index.js';
 import { eventComponents } from './eventSchemas.js';
-import { bidBody, confirmLeaveBody, createBody, eventsQuery, streamQuery, joinBody, liftBody, registerBody, spaceBody, tradeBody } from './schemas.js';
+import { leaderboardQuery, bidBody, confirmLeaveBody, createBody, eventsQuery, streamQuery, joinBody, liftBody, registerBody, spaceBody, tradeBody } from './schemas.js';
 
 /*
  * The OpenAPI document is built from the same Zod schemas the handlers validate with, so request
@@ -157,6 +157,8 @@ const components: Record<string, Json> = {
       properties: { type: 'array', items: ref('Property') },
       bank: { type: 'object', required: ['houses', 'hotels'], properties: { houses: int, hotels: int } },
       consecutiveDoubles: int, winnerId: nullable(str),
+      eliminated: { type: 'array', items: str, description: 'Players who are out (bankrupt, left or timed out), first to last. Decides the final places.' },
+      placements: { type: 'array', items: ref('Placement'), description: 'Final places, 1st to last, with leaderboard points. Empty until the game is finished.' },
       lastRoll: nullable({ type: 'array', items: int, minItems: 2, maxItems: 2 }), extraRoll: { type: 'boolean' },
       debts: { type: 'array', items: ref('Debt'), description: 'Outstanding debts; the phase is `resolving_debt` while any exist. Each debtor acts on their own.' },
       freeParkingPot: int, auction: nullable(ref('Auction')), pendingAuctions: { type: 'array', items: int },
@@ -198,6 +200,37 @@ const components: Record<string, Json> = {
       ref('GameView'),
       { type: 'object', required: ['events'], properties: { events: { type: 'array', items: ref('Event') } } },
     ],
+  },
+  Placement: {
+    type: 'object',
+    description: 'Where one player finished a game and what that earns on the leaderboard.',
+    required: ['playerId', 'name', 'place', 'points'],
+    properties: {
+      playerId: str, name: str,
+      place: { ...int, minimum: 1, description: '1 = winner. The last place equals the number of players.' },
+      points: { ...int, description: '4, 3 and 2 for 1st, 2nd and 3rd. Last place always earns 0, however many players there were: 2nd of 2 is last.' },
+    },
+  },
+  LeaderboardEntry: {
+    type: 'object',
+    required: ['rank', 'playerId', 'name', 'points', 'games', 'wins'],
+    properties: {
+      rank: { ...int, minimum: 1, description: '1 = top. Players level on points, wins and games share a rank (1, 1, 3).' },
+      playerId: { ...str, format: 'uuid', description: 'The player\'s registered id. Each player appears once.' },
+      name: str,
+      points: { ...int, description: 'Total over all finished games.' },
+      games: { ...int, description: 'Finished games played.' },
+      wins: { ...int, description: 'Games finished in 1st place.' },
+    },
+  },
+  Leaderboard: {
+    type: 'object',
+    required: ['entries', 'total', 'you'],
+    properties: {
+      entries: { type: 'array', items: ref('LeaderboardEntry') },
+      total: { ...int, description: 'Players on the board (everyone who has finished a game), for paging.' },
+      you: { ...nullable(ref('LeaderboardEntry')), description: 'Your own row wherever you rank, or null if you have not finished a game.' },
+    },
   },
   Registration: {
     type: 'object',
@@ -310,6 +343,7 @@ export const ROUTES: Route[] = [
   { method: 'get', path: '/health', summary: 'Liveness check', tag: 'Meta' },
   { method: 'post', path: '/api/v1/register', summary: 'Register as a player', description: 'The only requirement is a unique name (ignoring case and extra spaces). Returns your player id and the secret token every other endpoint needs. This is the one endpoint that needs no credentials.', tag: 'Players', body: registerBody, success: { status: '201', schema: 'Registration' } },
   { method: 'get', path: '/api/v1/me', summary: 'Who am I, and which game am I in?', tag: 'Players', auth: true, success: { status: '200', schema: 'Me' } },
+  { method: 'get', path: '/api/v1/leaderboard', summary: 'The leaderboard', description: 'Players ranked by points over finished games: 4 for 1st, 3 for 2nd, 2 for 3rd and 0 for last, whatever the number of players (so 2nd in a two-player game earns nothing). Ties on points are broken by wins, then by fewer games. One row per player id, so a player can never appear twice. Only games played to the end count: a game that is deleted before it finishes scores nothing.', tag: 'Players', auth: true, query: leaderboardQuery, success: { status: '200', schema: 'Leaderboard' } },
   { method: 'post', path: '/api/v1/me/token', summary: 'Replace my token', description: 'Issues a new token and invalidates the current one immediately. Use it if you think the token leaked. Store the new one before doing anything else: it is shown once.', tag: 'Players', auth: true, success: { status: '200', schema: 'TokenRotation' } },
   { method: 'get', path: '/api/v1/openapi.json', summary: 'This OpenAPI document', tag: 'Meta' },
   { method: 'post', path: '/api/v1/games', summary: 'Create a room', description: 'A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules).', tag: 'Games', auth: true, body: createBody, bodyRequired: false, success: { status: '201', schema: 'GameView' } },

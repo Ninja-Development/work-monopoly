@@ -463,6 +463,12 @@ export class GameService {
     return { token, tokenExpiresAt };
   }
 
+  /** A page of the leaderboard, plus the caller's own row (null until they have finished a game). */
+  async leaderboard(player: RegisteredPlayer, limit: number, offset: number) {
+    const [{ entries, total }, you] = await Promise.all([this.repo.leaderboard(limit, offset), this.repo.leaderboardEntry(player.id)]);
+    return { entries, total, you: you ?? null };
+  }
+
   /** The caller's identity and the unfinished game they are still playing in, if any. */
   async me(player: AuthenticatedPlayer) {
     return { playerId: player.id, name: player.name, tokenExpiresAt: player.tokenExpiresAt, activeGameId: (await this.activeGame(player.id))?.id ?? null };

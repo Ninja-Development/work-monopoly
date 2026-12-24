@@ -26,6 +26,12 @@ export const createBody = z
 export const registerBody = z.object({ name: z.string().trim().min(1).max(40) });
 /** The player's name comes from their registration; the body only picks a board piece. */
 export const joinBody = z.object({ piece: z.string().trim().min(1).max(20) });
+/** Query for the leaderboard. */
+export const leaderboardQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 /** Query for the polling event feed. Query strings arrive as text, so numbers are coerced. */
 export const eventsQuery = z.object({
   /** Return events with a sequence number above this. 0 = from the start. */

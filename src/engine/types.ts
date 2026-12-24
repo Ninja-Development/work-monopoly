@@ -34,6 +34,16 @@ export interface Player {
   missedTurns: number;
 }
 
+/** Where one player finished, and what it earns on the leaderboard. */
+export interface Placement {
+  playerId: PlayerId;
+  name: string;
+  /** 1 = winner. The last place is the number of players. */
+  place: number;
+  /** 4 / 3 / 2 for 1st / 2nd / 3rd; 0 for last place, however many players there were. */
+  points: number;
+}
+
 export interface PropertyState {
   spaceIndex: number;
   ownerId: PlayerId | null;
@@ -74,6 +84,10 @@ export interface GameState {
   bank: { houses: number; hotels: number };
   consecutiveDoubles: number;
   winnerId: PlayerId | null;
+  /** Who went out, first to last (bankrupt, left or timed out). Decides the final places. */
+  eliminated: PlayerId[];
+  /** Final places, 1st to last, with leaderboard points. Empty until the game is finished. */
+  placements: Placement[];
   /** Last dice roll; needed for utility rent. */
   lastRoll: [number, number] | null;
   /** True when the current player earned another roll by rolling doubles. */
@@ -310,7 +324,7 @@ export type GameEvent =
       propertiesTransferred: number[];
       cashTransferred: Money;
     }
-  | { type: 'game_over'; winnerId: PlayerId }
+  | { type: 'game_over'; winnerId: PlayerId; placements: Placement[] }
   | { type: 'trade_proposed'; trade: Trade }
   | { type: 'trade_accepted'; trade: Trade }
   | { type: 'trade_rejected'; tradeId: string; byPlayerId: PlayerId }

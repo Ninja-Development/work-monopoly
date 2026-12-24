@@ -18,6 +18,15 @@ describe('whole games over HTTP', () => {
     expect(alive).toHaveLength(1);
     expect(final.winnerId).toBe(alive[0].id);
 
+    // The leaderboard has exactly the points the final placements say, one row per player.
+    const points = Object.fromEntries(final.placements.map((p: J) => [p.playerId, p.points]));
+    expect(final.placements.map((p: J) => p.place)).toEqual(ps.map((_: unknown, i: number) => i + 1));
+    expect(final.placements.at(-1).points).toBe(0);
+    expect(final.placements[0].playerId).toBe(final.winnerId);
+    const lb = (await call(ps[0]!, 'GET', '/leaderboard')).body;
+    expect(lb.total).toBe(players);
+    for (const e of lb.entries) expect(e).toMatchObject({ points: points[e.playerId], games: 1, wins: e.playerId === final.winnerId ? 1 : 0 });
+
     // The event feed is complete and ends with the win.
     expect(feed.map((r: J) => r.seq)).toEqual(feed.map((_: J, i: number) => i + 1));
     expect(final.eventSeq).toBe(feed.length);

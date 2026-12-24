@@ -7,6 +7,7 @@ import { continueAfterDebts } from './debt.js';
 import { returnJailCards, transferJailCards } from './decks.js';
 import { mortgageInterest } from './mortgage.js';
 import { pruneInvalidTrades } from './trade.js';
+import { finalPlacements } from './standings.js';
 
 const HOTEL = 5;
 
@@ -97,6 +98,7 @@ export function liquidate(
     buildingCredits: { houses: 0, hotels: 0 },
   }));
 
+  next = { ...next, eliminated: [...(next.eliminated ?? []), playerId] }; // `?? []`: games saved before this was recorded
   // Pending trades involving this player, or the assets they just gave up, are void.
   const pruned = pruneInvalidTrades(next);
   return { state: pruned.state, events: [...events, ...pruned.events], owned, transferred, cashTransferred };
@@ -107,9 +109,10 @@ export function lastPlayerStanding(state: GameState, events: GameEvent[]): Actio
   const remaining = state.players.filter((p) => !p.bankrupt);
   if (remaining.length !== 1) return null;
   const winner = remaining[0]!;
+  const placements = finalPlacements(state, winner.id);
   return {
-    state: { ...state, phase: 'finished', winnerId: winner.id, extraRoll: false, pendingAuctions: [], debts: [], auction: null },
-    events: [...events, { type: 'game_over', winnerId: winner.id }],
+    state: { ...state, phase: 'finished', winnerId: winner.id, placements, extraRoll: false, pendingAuctions: [], debts: [], auction: null },
+    events: [...events, { type: 'game_over', winnerId: winner.id, placements }],
   };
 }
 

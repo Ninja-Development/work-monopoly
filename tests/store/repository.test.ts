@@ -127,7 +127,7 @@ describe('SqliteGameRepository', () => {
     await first.registerPlayer({ id: 'p1', name: 'Ann', token: 'secret', tokenExpiresAt: null });
     await first.close();
     const raw = new DatabaseSync(path);
-    raw.exec('ALTER TABLE players DROP COLUMN token_expires_at; PRAGMA user_version = 4');
+    raw.exec('ALTER TABLE players DROP COLUMN token_expires_at; DROP TABLE game_results; PRAGMA user_version = 4');
     raw.close();
 
     const repo = new SqliteGameRepository(path);

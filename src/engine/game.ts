@@ -44,6 +44,8 @@ export function createGame(options: Partial<GameOptions> = {}, id: string = rand
     bank: { ...BANK_SUPPLY },
     consecutiveDoubles: 0,
     winnerId: null,
+    eliminated: [],
+    placements: [],
     lastRoll: null,
     extraRoll: false,
     debts: [],

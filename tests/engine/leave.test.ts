@@ -113,7 +113,8 @@ describe('leaving a started game', () => {
     const [ann, bob] = ids as [string, string];
     const r = leave(state, ann);
     expect(r.state).toMatchObject({ phase: 'finished', winnerId: bob });
-    expect(r.events.at(-1)).toEqual({ type: 'game_over', winnerId: bob });
+    expect(r.events.at(-1)).toMatchObject({ type: 'game_over', winnerId: bob });
+    expect(r.state.placements.map((p) => [p.playerId, p.points])).toEqual([[bob, 4], [ann, 0]]);
   });
 
   it('cannot be used to dodge a debt: a debtor\'s assets go to their creditor', () => {
