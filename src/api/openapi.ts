@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ActionType, EngineErrorCode, GamePhase } from '../engine/index.js';
+import { eventComponents } from './eventSchemas.js';
 import { bidBody, confirmLeaveBody, createBody, eventsQuery, streamQuery, joinBody, liftBody, registerBody, spaceBody, tradeBody } from './schemas.js';
 
 /*
@@ -189,13 +190,9 @@ const components: Record<string, Json> = {
       },
     },
   },
-  Event: {
-    type: 'object',
-    required: ['type'],
-    description: 'Something that happened while applying an action, in order, so clients can animate and log without diffing state. Each type carries its own fields (see GameEvent in src/engine/types.ts).',
-    additionalProperties: true,
-    properties: { type: { type: 'string', examples: ['dice_rolled', 'player_moved', 'rent_paid', 'property_bought'] } },
-  },
+  GamePhase: { enum: [...PHASES], description: 'Where the game is. The actions available follow from it.' },
+  ActionType: { enum: [...ACTION_TYPES], description: 'Every action a player can take.' },
+  ...eventComponents(),
   ActionResult: {
     allOf: [
       ref('GameView'),

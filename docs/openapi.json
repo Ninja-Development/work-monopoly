@@ -3654,22 +3654,1520 @@
           }
         }
       },
-      "Event": {
+      "GamePhase": {
+        "enum": [
+          "lobby",
+          "awaiting_roll",
+          "awaiting_buy_decision",
+          "auction",
+          "resolving_debt",
+          "awaiting_end_turn",
+          "finished"
+        ],
+        "description": "Where the game is. The actions available follow from it."
+      },
+      "ActionType": {
+        "enum": [
+          "start_game",
+          "roll_dice",
+          "buy_property",
+          "decline_property",
+          "mortgage_property",
+          "unmortgage_property",
+          "build",
+          "sell_building",
+          "auction_bid",
+          "auction_pass",
+          "pay_jail_fine",
+          "use_jail_card",
+          "propose_trade",
+          "accept_trade",
+          "reject_trade",
+          "cancel_trade",
+          "pay_debt",
+          "declare_bankruptcy",
+          "end_turn",
+          "leave_game"
+        ],
+        "description": "Every action a player can take."
+      },
+      "GameStartedEvent": {
         "type": "object",
+        "description": "The game has begun: the first player is to roll.",
         "required": [
           "type"
         ],
-        "description": "Something that happened while applying an action, in order, so clients can animate and log without diffing state. Each type carries its own fields (see GameEvent in src/engine/types.ts).",
-        "additionalProperties": true,
         "properties": {
           "type": {
+            "const": "game_started"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DiceRolledEvent": {
+        "type": "object",
+        "description": "A player rolled for their turn.",
+        "required": [
+          "type",
+          "playerId",
+          "dice",
+          "isDouble"
+        ],
+        "properties": {
+          "type": {
+            "const": "dice_rolled"
+          },
+          "playerId": {
             "type": "string",
-            "examples": [
-              "dice_rolled",
-              "player_moved",
-              "rent_paid",
-              "property_bought"
+            "description": "The player involved."
+          },
+          "dice": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The two dice."
+          },
+          "isDouble": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerMovedEvent": {
+        "type": "object",
+        "description": "A token moved (also fired when a card or the Go To Jail space moves it).",
+        "required": [
+          "type",
+          "playerId",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "type": {
+            "const": "player_moved"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Where it started."
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Where it ended."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PassedGoEvent": {
+        "type": "object",
+        "description": "A player passed or landed on Go and collected their salary.",
+        "required": [
+          "type",
+          "playerId",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "passed_go"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PropertyBoughtEvent": {
+        "type": "object",
+        "description": "A player bought a property at its list price.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "price"
+        ],
+        "properties": {
+          "type": {
+            "const": "property_bought"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "price": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PropertyDeclinedEvent": {
+        "type": "object",
+        "description": "A player declined to buy; the property goes to auction (an `auction_started` event follows when auctions are on).",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex"
+        ],
+        "properties": {
+          "type": {
+            "const": "property_declined"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RentPaidEvent": {
+        "type": "object",
+        "description": "Rent changed hands.",
+        "required": [
+          "type",
+          "fromId",
+          "toId",
+          "spaceIndex",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "rent_paid"
+          },
+          "fromId": {
+            "type": "string",
+            "description": "The tenant."
+          },
+          "toId": {
+            "type": "string",
+            "description": "The owner."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaxPaidEvent": {
+        "type": "object",
+        "description": "A player paid a tax to the bank (or into the Free Parking pot).",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "tax_paid"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FreeParkingCollectedEvent": {
+        "type": "object",
+        "description": "A player landed on Free Parking and took the pot (only with the jackpot house rule).",
+        "required": [
+          "type",
+          "playerId",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "free_parking_collected"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SentToJailEvent": {
+        "type": "object",
+        "description": "A player was sent to jail without passing Go.",
+        "required": [
+          "type",
+          "playerId",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "const": "sent_to_jail"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "reason": {
+            "enum": [
+              "go_to_jail_space",
+              "three_doubles",
+              "card"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CardDrawnEvent": {
+        "type": "object",
+        "description": "A Chance or Community Chest card was drawn. Its effect follows as further events.",
+        "required": [
+          "type",
+          "playerId",
+          "deck",
+          "cardId",
+          "text"
+        ],
+        "properties": {
+          "type": {
+            "const": "card_drawn"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "deck": {
+            "enum": [
+              "chance",
+              "community_chest"
+            ]
+          },
+          "cardId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The card's wording."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CardDiceRolledEvent": {
+        "type": "object",
+        "description": "Dice thrown for a \"pay 10 times the roll\" utility card. This is not the turn's roll.",
+        "required": [
+          "type",
+          "playerId",
+          "dice"
+        ],
+        "properties": {
+          "type": {
+            "const": "card_dice_rolled"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "dice": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The two dice."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CashReceivedEvent": {
+        "type": "object",
+        "description": "A player received cash (a card, a salary, a bounty).",
+        "required": [
+          "type",
+          "playerId",
+          "amount",
+          "fromId",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "const": "cash_received"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          },
+          "fromId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who paid, or null for the bank."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Human-readable."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CashPaidEvent": {
+        "type": "object",
+        "description": "A player paid cash (a card fee, a fine).",
+        "required": [
+          "type",
+          "playerId",
+          "amount",
+          "toIds",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "const": "cash_paid"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The payer."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          },
+          "toIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who received it; empty for the bank."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Human-readable."
+          }
+        },
+        "additionalProperties": false
+      },
+      "JailCardReceivedEvent": {
+        "type": "object",
+        "description": "A player took a Get Out of Jail Free card.",
+        "required": [
+          "type",
+          "playerId",
+          "deck"
+        ],
+        "properties": {
+          "type": {
+            "const": "jail_card_received"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "deck": {
+            "enum": [
+              "chance",
+              "community_chest"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "JailCardReturnedEvent": {
+        "type": "object",
+        "description": "A Get Out of Jail Free card was used or returned to its deck.",
+        "required": [
+          "type",
+          "playerId",
+          "deck"
+        ],
+        "properties": {
+          "type": {
+            "const": "jail_card_returned"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "deck": {
+            "enum": [
+              "chance",
+              "community_chest"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LeftJailEvent": {
+        "type": "object",
+        "description": "A player got out of jail.",
+        "required": [
+          "type",
+          "playerId",
+          "method"
+        ],
+        "properties": {
+          "type": {
+            "const": "left_jail"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "method": {
+            "enum": [
+              "doubles",
+              "fine",
+              "card",
+              "forced_fine"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionStartedEvent": {
+        "type": "object",
+        "description": "A property is being auctioned. Bidding goes round the table, one decision each.",
+        "required": [
+          "type",
+          "spaceIndex",
+          "firstBidderId"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_started"
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "firstBidderId": {
+            "type": "string",
+            "description": "Who bids first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuildingAuctionStartedEvent": {
+        "type": "object",
+        "description": "The bank has fewer houses (or hotels) than players who want to build one, so it is auctioned among them.",
+        "required": [
+          "type",
+          "kind",
+          "firstBidderId",
+          "bidders"
+        ],
+        "properties": {
+          "type": {
+            "const": "building_auction_started"
+          },
+          "kind": {
+            "enum": [
+              "house",
+              "hotel"
+            ]
+          },
+          "firstBidderId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "bidders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everyone taking part."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuildingAuctionWonEvent": {
+        "type": "object",
+        "description": "A scarce building was won. The winner holds a credit to place it.",
+        "required": [
+          "type",
+          "playerId",
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "building_auction_won"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "kind": {
+            "enum": [
+              "house",
+              "hotel"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "The winning bid."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuildingAuctionUnsoldEvent": {
+        "type": "object",
+        "description": "Nobody bid on the scarce building.",
+        "required": [
+          "type",
+          "kind"
+        ],
+        "properties": {
+          "type": {
+            "const": "building_auction_unsold"
+          },
+          "kind": {
+            "enum": [
+              "house",
+              "hotel"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionBidEvent": {
+        "type": "object",
+        "description": "A bid was made; the turn passes to the next bidder.",
+        "required": [
+          "type",
+          "playerId",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_bid"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionPassedEvent": {
+        "type": "object",
+        "description": "A bidder passed and is out of this auction.",
+        "required": [
+          "type",
+          "playerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_passed"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionTurnStartedEvent": {
+        "type": "object",
+        "description": "It is this player's turn to bid.",
+        "required": [
+          "type",
+          "playerId",
+          "turnEndsAt"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_turn_started"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "turnEndsAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When they are passed automatically (epoch milliseconds), or null for no limit."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionTurnTimedOutEvent": {
+        "type": "object",
+        "description": "The bidder ran out of time and was passed automatically (an `auction_passed` event follows).",
+        "required": [
+          "type",
+          "playerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_turn_timed_out"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnTimerStartedEvent": {
+        "type": "object",
+        "description": "The game is waiting on this player until `endsAt`; after that the engine acts for them.",
+        "required": [
+          "type",
+          "playerId",
+          "phase",
+          "endsAt"
+        ],
+        "properties": {
+          "type": {
+            "const": "turn_timer_started"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "phase": {
+            "$ref": "#/components/schemas/GamePhase"
+          },
+          "endsAt": {
+            "type": "integer",
+            "description": "Epoch milliseconds."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnTimedOutEvent": {
+        "type": "object",
+        "description": "The player ran out of time and the engine took `action` for them (its own events follow).",
+        "required": [
+          "type",
+          "playerId",
+          "action"
+        ],
+        "properties": {
+          "type": {
+            "const": "turn_timed_out"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "action": {
+            "$ref": "#/components/schemas/ActionType",
+            "description": "The action taken for them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerForfeitedForInactivityEvent": {
+        "type": "object",
+        "description": "The player missed too many turns in a row and is being removed (a `player_left` event follows).",
+        "required": [
+          "type",
+          "playerId",
+          "timeouts"
+        ],
+        "properties": {
+          "type": {
+            "const": "player_forfeited_for_inactivity"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "timeouts": {
+            "type": "integer",
+            "description": "How many timeouts in a row."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerJoinedEvent": {
+        "type": "object",
+        "description": "A player took a seat in the room.",
+        "required": [
+          "type",
+          "playerId",
+          "name"
+        ],
+        "properties": {
+          "type": {
+            "const": "player_joined"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CountdownChangedEvent": {
+        "type": "object",
+        "description": "A room's start time changed.",
+        "required": [
+          "type",
+          "startsAt"
+        ],
+        "properties": {
+          "type": {
+            "const": "countdown_changed"
+          },
+          "startsAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the game starts (epoch milliseconds), or null when the room is back to waiting for players."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionBidWithdrawnEvent": {
+        "type": "object",
+        "description": "The high bidder left, so their bid no longer stands and bidding reopens from zero.",
+        "required": [
+          "type",
+          "playerId",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_bid_withdrawn"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerLeftEvent": {
+        "type": "object",
+        "description": "A player left the game. Their assets went to a creditor they owed, or to the bank (their properties are then auctioned).",
+        "required": [
+          "type",
+          "playerId",
+          "creditorId",
+          "propertiesTransferred",
+          "cashTransferred"
+        ],
+        "properties": {
+          "type": {
+            "const": "player_left"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "creditorId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who received their assets; null for the bank."
+          },
+          "propertiesTransferred": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 39
+            },
+            "description": "Properties handed to the creditor."
+          },
+          "cashTransferred": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionWonEvent": {
+        "type": "object",
+        "description": "An auction ended with a winner, who paid the bid and now owns the property.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_won"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AuctionUnsoldEvent": {
+        "type": "object",
+        "description": "Everyone passed without a bid; the property stays with the bank.",
+        "required": [
+          "type",
+          "spaceIndex"
+        ],
+        "properties": {
+          "type": {
+            "const": "auction_unsold"
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PropertyMortgagedEvent": {
+        "type": "object",
+        "description": "A property was mortgaged for half its price.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "property_mortgaged"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Cash received."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PropertyUnmortgagedEvent": {
+        "type": "object",
+        "description": "A mortgage was lifted.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "cost"
+        ],
+        "properties": {
+          "type": {
+            "const": "property_unmortgaged"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "cost": {
+            "type": "integer",
+            "description": "Mortgage value plus 10%."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuildingBuiltEvent": {
+        "type": "object",
+        "description": "A house or hotel was built.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "buildings",
+          "cost"
+        ],
+        "properties": {
+          "type": {
+            "const": "building_built"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "buildings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "The new level: 1-4 houses, 5 = hotel."
+          },
+          "cost": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuildingSoldEvent": {
+        "type": "object",
+        "description": "A building was sold back to the bank for half its cost.",
+        "required": [
+          "type",
+          "playerId",
+          "spaceIndex",
+          "buildings",
+          "refund"
+        ],
+        "properties": {
+          "type": {
+            "const": "building_sold"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39,
+            "description": "Board index of the space, 0 (Go) to 39."
+          },
+          "buildings": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "description": "The new level: 0-4 houses."
+          },
+          "refund": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FinePaidEvent": {
+        "type": "object",
+        "description": "A player paid the $50 jail fine.",
+        "required": [
+          "type",
+          "playerId",
+          "amount"
+        ],
+        "properties": {
+          "type": {
+            "const": "fine_paid"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DebtIncurredEvent": {
+        "type": "object",
+        "description": "A player cannot cover a payment and must raise the money (mortgage, sell buildings) or go bankrupt. See `state.debts`.",
+        "required": [
+          "type",
+          "debtorId",
+          "creditorId",
+          "amount",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "const": "debt_incurred"
+          },
+          "debtorId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "creditorId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who is owed; null for the bank."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Whole dollars."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Human-readable."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerBankruptEvent": {
+        "type": "object",
+        "description": "A player is out of the game; their assets went to the creditor or the bank.",
+        "required": [
+          "type",
+          "playerId",
+          "creditorId",
+          "propertiesTransferred",
+          "cashTransferred"
+        ],
+        "properties": {
+          "type": {
+            "const": "player_bankrupt"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          },
+          "creditorId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who received their assets; null for the bank."
+          },
+          "propertiesTransferred": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 39
+            },
+            "description": "Properties handed to the creditor."
+          },
+          "cashTransferred": {
+            "type": "integer",
+            "description": "Whole dollars."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameOverEvent": {
+        "type": "object",
+        "description": "One player is left. `state.winnerId` is set and the game is `finished`.",
+        "required": [
+          "type",
+          "winnerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "game_over"
+          },
+          "winnerId": {
+            "type": "string",
+            "description": "The winner."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TradeProposedEvent": {
+        "type": "object",
+        "description": "A trade was offered. The recipient can accept or reject it until it expires.",
+        "required": [
+          "type",
+          "trade"
+        ],
+        "properties": {
+          "type": {
+            "const": "trade_proposed"
+          },
+          "trade": {
+            "$ref": "#/components/schemas/Trade"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TradeAcceptedEvent": {
+        "type": "object",
+        "description": "The recipient accepted and the assets changed hands.",
+        "required": [
+          "type",
+          "trade"
+        ],
+        "properties": {
+          "type": {
+            "const": "trade_accepted"
+          },
+          "trade": {
+            "$ref": "#/components/schemas/Trade"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TradeRejectedEvent": {
+        "type": "object",
+        "description": "The recipient rejected a trade.",
+        "required": [
+          "type",
+          "tradeId",
+          "byPlayerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "trade_rejected"
+          },
+          "tradeId": {
+            "type": "string"
+          },
+          "byPlayerId": {
+            "type": "string",
+            "description": "Who rejected it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TradeCancelledEvent": {
+        "type": "object",
+        "description": "A trade is no longer open: withdrawn by its proposer, no longer possible (the assets moved), or expired.",
+        "required": [
+          "type",
+          "tradeId",
+          "reason"
+        ],
+        "properties": {
+          "type": {
+            "const": "trade_cancelled"
+          },
+          "tradeId": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "withdrawn",
+              "no_longer_valid",
+              "expired"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnEndedEvent": {
+        "type": "object",
+        "description": "A player ended their turn.",
+        "required": [
+          "type",
+          "playerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "turn_ended"
+          },
+          "playerId": {
+            "type": "string",
+            "description": "The player involved."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Event": {
+        "description": "Something that happened while applying an action, in order, so clients can animate and log without diffing state. Switch on `type`; each type has its own schema.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GameStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/DiceRolledEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PlayerMovedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PassedGoEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PropertyBoughtEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PropertyDeclinedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RentPaidEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TaxPaidEvent"
+          },
+          {
+            "$ref": "#/components/schemas/FreeParkingCollectedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SentToJailEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardDrawnEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardDiceRolledEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CashReceivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CashPaidEvent"
+          },
+          {
+            "$ref": "#/components/schemas/JailCardReceivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/JailCardReturnedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/LeftJailEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/BuildingAuctionStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/BuildingAuctionWonEvent"
+          },
+          {
+            "$ref": "#/components/schemas/BuildingAuctionUnsoldEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionBidEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionPassedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionTurnStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionTurnTimedOutEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TurnTimerStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TurnTimedOutEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PlayerForfeitedForInactivityEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PlayerJoinedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CountdownChangedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionBidWithdrawnEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PlayerLeftEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionWonEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AuctionUnsoldEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PropertyMortgagedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PropertyUnmortgagedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/BuildingBuiltEvent"
+          },
+          {
+            "$ref": "#/components/schemas/BuildingSoldEvent"
+          },
+          {
+            "$ref": "#/components/schemas/FinePaidEvent"
+          },
+          {
+            "$ref": "#/components/schemas/DebtIncurredEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PlayerBankruptEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GameOverEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TradeProposedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TradeAcceptedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TradeRejectedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TradeCancelledEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TurnEndedEvent"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "game_started": "#/components/schemas/GameStartedEvent",
+            "dice_rolled": "#/components/schemas/DiceRolledEvent",
+            "player_moved": "#/components/schemas/PlayerMovedEvent",
+            "passed_go": "#/components/schemas/PassedGoEvent",
+            "property_bought": "#/components/schemas/PropertyBoughtEvent",
+            "property_declined": "#/components/schemas/PropertyDeclinedEvent",
+            "rent_paid": "#/components/schemas/RentPaidEvent",
+            "tax_paid": "#/components/schemas/TaxPaidEvent",
+            "free_parking_collected": "#/components/schemas/FreeParkingCollectedEvent",
+            "sent_to_jail": "#/components/schemas/SentToJailEvent",
+            "card_drawn": "#/components/schemas/CardDrawnEvent",
+            "card_dice_rolled": "#/components/schemas/CardDiceRolledEvent",
+            "cash_received": "#/components/schemas/CashReceivedEvent",
+            "cash_paid": "#/components/schemas/CashPaidEvent",
+            "jail_card_received": "#/components/schemas/JailCardReceivedEvent",
+            "jail_card_returned": "#/components/schemas/JailCardReturnedEvent",
+            "left_jail": "#/components/schemas/LeftJailEvent",
+            "auction_started": "#/components/schemas/AuctionStartedEvent",
+            "building_auction_started": "#/components/schemas/BuildingAuctionStartedEvent",
+            "building_auction_won": "#/components/schemas/BuildingAuctionWonEvent",
+            "building_auction_unsold": "#/components/schemas/BuildingAuctionUnsoldEvent",
+            "auction_bid": "#/components/schemas/AuctionBidEvent",
+            "auction_passed": "#/components/schemas/AuctionPassedEvent",
+            "auction_turn_started": "#/components/schemas/AuctionTurnStartedEvent",
+            "auction_turn_timed_out": "#/components/schemas/AuctionTurnTimedOutEvent",
+            "turn_timer_started": "#/components/schemas/TurnTimerStartedEvent",
+            "turn_timed_out": "#/components/schemas/TurnTimedOutEvent",
+            "player_forfeited_for_inactivity": "#/components/schemas/PlayerForfeitedForInactivityEvent",
+            "player_joined": "#/components/schemas/PlayerJoinedEvent",
+            "countdown_changed": "#/components/schemas/CountdownChangedEvent",
+            "auction_bid_withdrawn": "#/components/schemas/AuctionBidWithdrawnEvent",
+            "player_left": "#/components/schemas/PlayerLeftEvent",
+            "auction_won": "#/components/schemas/AuctionWonEvent",
+            "auction_unsold": "#/components/schemas/AuctionUnsoldEvent",
+            "property_mortgaged": "#/components/schemas/PropertyMortgagedEvent",
+            "property_unmortgaged": "#/components/schemas/PropertyUnmortgagedEvent",
+            "building_built": "#/components/schemas/BuildingBuiltEvent",
+            "building_sold": "#/components/schemas/BuildingSoldEvent",
+            "fine_paid": "#/components/schemas/FinePaidEvent",
+            "debt_incurred": "#/components/schemas/DebtIncurredEvent",
+            "player_bankrupt": "#/components/schemas/PlayerBankruptEvent",
+            "game_over": "#/components/schemas/GameOverEvent",
+            "trade_proposed": "#/components/schemas/TradeProposedEvent",
+            "trade_accepted": "#/components/schemas/TradeAcceptedEvent",
+            "trade_rejected": "#/components/schemas/TradeRejectedEvent",
+            "trade_cancelled": "#/components/schemas/TradeCancelledEvent",
+            "turn_ended": "#/components/schemas/TurnEndedEvent"
           }
         }
       },
