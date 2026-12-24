@@ -103,12 +103,13 @@ const components: Record<string, Json> = {
   },
   Trade: {
     type: 'object',
-    required: ['id', 'fromId', 'toId', 'give', 'receive', 'unmortgage'],
+    required: ['id', 'fromId', 'toId', 'give', 'receive', 'unmortgage', 'expiresAt'],
     properties: {
       id: str, fromId: str, toId: str,
       give: { ...ref('TradeAssets'), description: 'What the proposer hands over.' },
       receive: { ...ref('TradeAssets'), description: 'What the proposer asks for.' },
       unmortgage: { type: 'array', items: int, description: 'Mortgaged properties in `receive` the proposer lifts on receipt.' },
+      expiresAt: { ...nullable(int), description: 'When the proposal lapses (epoch milliseconds) and is withdrawn with a `trade_cancelled` event (reason `expired`). null = never.' },
     },
   },
   Debt: {
@@ -138,10 +139,11 @@ const components: Record<string, Json> = {
     properties: {
       id: str, phase: { enum: [...PHASES] },
       options: {
-        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts'],
+        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts', 'tradeSeconds'],
         properties: {
           auctionTurnSeconds: { ...int, description: 'How long a bidder has to bid or pass before being passed automatically. 0 = no limit.' },
           turnSeconds: { ...int, description: 'How long the player on the move has to roll, decide on a purchase or end their turn before the engine does it for them (roll, decline the purchase, end the turn). 0 = no limit.' },
+          tradeSeconds: { ...int, description: 'How long a trade proposal stays open before it lapses. 0 = until answered or withdrawn.' },
           forfeitAfterTimeouts: { ...int, description: 'A player the engine has had to act for (a turn or auction timeout) this many times in a row is removed as if they had left: assets to the bank, properties auctioned. Acting themselves resets the count. 0 = never.' },
           debtSeconds: { ...int, description: 'How long a player in debt has to settle it before they are declared bankrupt. 0 = no limit.' },
           startingCash: int, freeParkingJackpot: { type: 'boolean' }, auctionsEnabled: { type: 'boolean' },

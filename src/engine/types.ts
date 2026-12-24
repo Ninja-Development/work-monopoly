@@ -60,6 +60,8 @@ export interface GameOptions {
   debtSeconds: number;
   /** A player the engine has had to act for this many times in a row is removed from the game, as if they had left. 0 = never. */
   forfeitAfterTimeouts: number;
+  /** How long a trade proposal stays open before it lapses. 0 = until answered or withdrawn. */
+  tradeSeconds: number;
 }
 
 export interface GameState {
@@ -129,6 +131,8 @@ export interface Trade {
    * value plus 10%) rather than keeping them mortgaged and paying 10% interest.
    */
   unmortgage: number[];
+  /** When the proposal lapses (epoch ms), stamped by the service like the other deadlines. null = it never does. */
+  expiresAt: number | null;
 }
 
 export type DeckName = 'chance' | 'community_chest';
@@ -310,7 +314,7 @@ export type GameEvent =
   | { type: 'trade_proposed'; trade: Trade }
   | { type: 'trade_accepted'; trade: Trade }
   | { type: 'trade_rejected'; tradeId: string; byPlayerId: PlayerId }
-  | { type: 'trade_cancelled'; tradeId: string; reason: 'withdrawn' | 'no_longer_valid' }
+  | { type: 'trade_cancelled'; tradeId: string; reason: 'withdrawn' | 'no_longer_valid' | 'expired' }
   | { type: 'turn_ended'; playerId: PlayerId };
 
 export interface ActionResult {

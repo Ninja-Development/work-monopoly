@@ -120,7 +120,7 @@ export function proposeTrade(
   receive: TradeAssets,
   unmortgage: number[] = [],
 ): ActionResult {
-  const trade: Trade = { id: `trade-${state.nextTradeId}`, fromId, toId, give, receive, unmortgage };
+  const trade: Trade = { id: `trade-${state.nextTradeId}`, fromId, toId, give, receive, unmortgage, expiresAt: null };
   validateTrade(state, trade);
   return {
     state: { ...state, trades: [...state.trades, trade], nextTradeId: state.nextTradeId + 1 },
@@ -199,6 +199,21 @@ function transfer(state: GameState, fromId: PlayerId, toId: PlayerId, assets: Tr
   const decks = { ...next.decks };
   for (const deck of assets.jailCards) decks[deck] = { ...decks[deck], jailCardHolder: toId };
   return { ...next, decks };
+}
+
+/** Whether any pending proposal has lapsed. The engine has no clock: the service passes the time. */
+export function tradesDue(state: GameState, nowMs: number): boolean {
+  return state.trades.some((t) => t.expiresAt != null && nowMs >= t.expiresAt);
+}
+
+/** Withdraws the proposals that have lapsed. A trade that was already answered is gone, so this can never undo one. */
+export function expireTrades(state: GameState, nowMs: number): { state: GameState; events: GameEvent[] } {
+  const lapsed = state.trades.filter((t) => t.expiresAt != null && nowMs >= t.expiresAt);
+  if (lapsed.length === 0) return { state, events: [] };
+  return {
+    state: { ...state, trades: state.trades.filter((t) => !lapsed.includes(t)) },
+    events: lapsed.map((t): GameEvent => ({ type: 'trade_cancelled', tradeId: t.id, reason: 'expired' })),
+  };
 }
 
 /** Drops pending trades that can no longer be carried out, e.g. after a bankruptcy or another trade. */

@@ -10,12 +10,14 @@ import {
   clockSeconds,
   countdownDue,
   createGame,
+  expireTrades,
   recordTimeout,
   resetsClock,
   showsLife,
   startGame,
   systemRandom,
   timeoutAction,
+  tradesDue,
   turnClockDue,
   updateCountdown,
   waitingOn,
@@ -148,8 +150,9 @@ export class GameService {
     joiningPlayerId?: string,
     actor?: { playerId: string; type: Action['type'] },
   ): Promise<{ state: GameState; events: GameEvent[] }> {
-    const stamped = this.stampTurnClock(this.stampAuction(state), actor);
-    const all = [...events, ...stamped.events];
+    const stamped = this.stampTrades(this.stampTurnClock(this.stampAuction(state), actor));
+    // A new proposal's event is built by the engine before it has an expiry: show it the stamped trade.
+    const all = [...events, ...stamped.events].map((e): GameEvent => (e.type === 'trade_proposed' ? { ...e, trade: stamped.state.trades.find((t) => t.id === e.trade.id) ?? e.trade } : e));
     const at = this.now();
     const records: EventRecord[] = all.map((event, i) => ({ seq: state.eventSeq + 1 + i, at, event }));
     const next: GameState = { ...stamped.state, eventSeq: state.eventSeq + all.length };
@@ -169,6 +172,16 @@ export class GameService {
       state: { ...state, auction: { ...a, turnEndsAt } },
       events: [{ type: 'auction_turn_started', playerId: a.currentBidderId, turnEndsAt }],
     };
+  }
+
+  /** Gives each new trade proposal its expiry. */
+  private stampTrades(stamped: { state: GameState; events: GameEvent[] }): { state: GameState; events: GameEvent[] } {
+    const { state } = stamped;
+    const seconds = state.options.tradeSeconds;
+    if (!(seconds > 0) || !state.trades.some((t) => t.expiresAt == null)) return stamped;
+    const expiresAt = this.now() + seconds * 1000;
+    const trades = state.trades.map((t) => (t.expiresAt == null ? { ...t, expiresAt } : t));
+    return { state: { ...state, trades }, events: stamped.events };
   }
 
   /**
@@ -196,7 +209,15 @@ export class GameService {
   }
 
   /** Whatever has come due: a room's start, an auction bidder or a player who ran out of time. */
+  /** Lapsed trade proposals are withdrawn first, then whatever else came due is applied on top. */
   private applyDue(game: GameState): ActionResult | null {
+    const lapsed = expireTrades(game, this.now());
+    const rest = this.applyDueTimers(lapsed.state);
+    if (lapsed.events.length === 0) return rest;
+    return { state: rest?.state ?? lapsed.state, events: [...lapsed.events, ...(rest?.events ?? [])] };
+  }
+
+  private applyDueTimers(game: GameState): ActionResult | null {
     const now = this.now();
     if (countdownDue(game, now)) return startGame(game, this.random);
     if (auctionTurnDue(game, now)) {
@@ -230,7 +251,7 @@ export class GameService {
   }
 
   private applyDueNow(game: GameState): boolean {
-    return countdownDue(game, this.now()) || auctionTurnDue(game, this.now()) || turnClockDue(game, this.now());
+    return countdownDue(game, this.now()) || auctionTurnDue(game, this.now()) || turnClockDue(game, this.now()) || tradesDue(game, this.now());
   }
 
   /** Applies what is due, exactly once (the check and the change happen under the game's lock). */
@@ -252,8 +273,12 @@ export class GameService {
   /** Sets (or clears) the timer to match the game's next deadline. */
   private arm(game: GameState) {
     this.disarm(game.id);
-    const deadline = game.phase === 'lobby' ? game.startsAt : game.phase === 'auction' ? (game.auction?.turnEndsAt ?? null) : (game.turnClock?.endsAt ?? null);
-    if (deadline === null) return;
+    const phaseDeadline = game.phase === 'lobby' ? game.startsAt : game.phase === 'auction' ? (game.auction?.turnEndsAt ?? null) : (game.turnClock?.endsAt ?? null);
+    // Trade proposals each lapse on their own; the timer is for whichever deadline comes first.
+    const expiries = game.phase === 'finished' ? [] : game.trades.flatMap((t) => (t.expiresAt == null ? [] : [t.expiresAt]));
+    const all = [...(phaseDeadline === null ? [] : [phaseDeadline]), ...expiries];
+    if (all.length === 0) return;
+    const deadline = Math.min(...all);
     const id = game.id;
     this.timers.set(id, this.schedule(() => void this.tick(id).catch(() => undefined), Math.max(0, deadline - this.now())));
   }

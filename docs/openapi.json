@@ -241,6 +241,11 @@
                     "minimum": 0,
                     "maximum": 3600
                   },
+                  "tradeSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
                   "forfeitAfterTimeouts": {
                     "type": "integer",
                     "minimum": 0,
@@ -3115,7 +3120,8 @@
           "toId",
           "give",
           "receive",
-          "unmortgage"
+          "unmortgage",
+          "expiresAt"
         ],
         "properties": {
           "id": {
@@ -3141,6 +3147,17 @@
               "type": "integer"
             },
             "description": "Mortgaged properties in `receive` the proposer lifts on receipt."
+          },
+          "expiresAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the proposal lapses (epoch milliseconds) and is withdrawn with a `trade_cancelled` event (reason `expired`). null = never."
           }
         }
       },
@@ -3359,7 +3376,8 @@
               "auctionTurnSeconds",
               "turnSeconds",
               "debtSeconds",
-              "forfeitAfterTimeouts"
+              "forfeitAfterTimeouts",
+              "tradeSeconds"
             ],
             "properties": {
               "auctionTurnSeconds": {
@@ -3369,6 +3387,10 @@
               "turnSeconds": {
                 "type": "integer",
                 "description": "How long the player on the move has to roll, decide on a purchase or end their turn before the engine does it for them (roll, decline the purchase, end the turn). 0 = no limit."
+              },
+              "tradeSeconds": {
+                "type": "integer",
+                "description": "How long a trade proposal stays open before it lapses. 0 = until answered or withdrawn."
               },
               "forfeitAfterTimeouts": {
                 "type": "integer",

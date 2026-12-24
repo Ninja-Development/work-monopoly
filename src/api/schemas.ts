@@ -14,6 +14,8 @@ export const createBody = z
     turnSeconds: z.number().int().min(0).max(3600).optional(),
     /** Seconds a player in debt has to settle it before they are declared bankrupt. 0 = no limit. Default 120. */
     debtSeconds: z.number().int().min(0).max(3600).optional(),
+    /** Seconds a trade proposal stays open before it lapses. 0 = until answered or withdrawn. Default 120. */
+    tradeSeconds: z.number().int().min(0).max(3600).optional(),
     /** Remove a player the engine has had to act for this many times in a row. 0 = never. Default 6. */
     forfeitAfterTimeouts: z.number().int().min(0).max(100).optional(),
     /** Seconds the room waits after a player joins before starting. 0 starts as soon as two have joined. Default 30. */

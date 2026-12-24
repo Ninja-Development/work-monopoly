@@ -24,7 +24,7 @@ describe('proposing a trade', () => {
     const { state, ann, bob } = startedGame();
     const r = propose(own(state, ann, [1]), ann, bob, { properties: [1] }, { cash: 100 });
     expect(r.state.trades).toEqual([
-      { id: 'trade-1', fromId: ann, toId: bob, give: assets({ properties: [1] }), receive: assets({ cash: 100 }), unmortgage: [] },
+      { id: 'trade-1', fromId: ann, toId: bob, give: assets({ properties: [1] }), receive: assets({ cash: 100 }), unmortgage: [], expiresAt: null },
     ]);
     expect(r.events[0]).toMatchObject({ type: 'trade_proposed' });
     expect(r.state.nextTradeId).toBe(2);
