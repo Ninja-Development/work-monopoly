@@ -16,7 +16,7 @@ npm run build && npm start
 - `src/engine/` pure rules core (no HTTP imports): `game.ts` (transitions), `rules/` (one area per file), `data/` (board, cards, options)
 - `src/store/` `GameRepository` interface with in-memory and SQLite implementations, `GameService` (per-game locking, player tokens)
 - `src/api/` Fastify routes, validation (Zod), error mapping
-- `tests/` engine unit tests and API scenario tests
+- `tests/` engine unit tests, API scenario tests, and whole games played by bots over HTTP (`tests/api/fullGame.test.ts`) next to the engine-level random-play simulation (`tests/engine/simulation.test.ts`)
 
 ## Usage
 0. **Register first.** `POST /api/v1/register` `{name}` → `{playerId, name, token}`. The only requirement is a unique name (ignoring case and spacing). `playerId` is your public GUID identity (the same in every game); `token` is your secret GUID, shown once. Every other endpoint (except `/health` and the OpenAPI document) needs `Authorization: Bearer <token>`; without it you get 401 `NOT_REGISTERED`. `GET /api/v1/me` shows who you are and which game you are in.

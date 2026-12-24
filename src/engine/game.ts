@@ -163,6 +163,7 @@ export function actionTargets(state: GameState, playerId: string): Partial<Recor
 
 /** Explains why an action isn't available, as the most useful error. */
 function refusal(state: GameState, playerId: string, action: Action): EngineError {
+  if (state.phase === 'finished') return new EngineError('INVALID_PHASE', 'The game is over');
   if (state.phase === 'auction') {
     if (state.auction?.currentBidderId !== playerId) return new EngineError('NOT_YOUR_TURN', 'It is not your turn to bid');
     if (action.type === 'auction_bid') return new EngineError('INSUFFICIENT_FUNDS', 'You do not have enough cash to raise the bid');
