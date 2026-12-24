@@ -3,7 +3,7 @@
   "info": {
     "title": "Work Monopoly Engine API",
     "version": "0.1.0",
-    "description": "A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\nRegister first (`POST /api/v1/register`) to receive a token, then send it as `Authorization: Bearer <token>` on every other request. Errors always have the shape `{ \"error\": { \"code\", \"message\" } }`. Actions on one game are serialised, so concurrent requests never interleave."
+    "description": "A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\nRegister first (`POST /api/v1/register`) to receive a token, then send it as `Authorization: Bearer <token>` on every other request. Errors always have the shape `{ \"error\": { \"code\", \"message\" } }`. Actions on one game are serialised, so concurrent requests never interleave.\n\nTokens expire after a period without use (30 days by default) and every request pushes the expiry forward; `POST /api/v1/me/token` swaps a token for a new one. Requests are rate limited per player (and registration and bad credentials per address). Limited endpoints send `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) headers, and a refused request gets 429 with `Retry-After`."
   },
   "servers": [
     {
@@ -127,6 +127,24 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -155,7 +173,80 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/token": {
+      "post": {
+        "summary": "Replace my token",
+        "description": "Issues a new token and invalidates the current one immediately. Use it if you think the token leaked. Store the new one before doing anything else: it is shown once.",
+        "tags": [
+          "Players"
+        ],
+        "operationId": "postMeToken",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenRotation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -283,7 +374,25 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -329,7 +438,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -350,6 +459,24 @@
           },
           "404": {
             "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -426,7 +553,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -474,6 +601,24 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -513,7 +658,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -554,6 +699,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -599,7 +762,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -640,6 +803,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -686,7 +867,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -727,6 +908,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -803,7 +1002,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -844,6 +1043,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -889,7 +1106,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -930,6 +1147,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -975,7 +1210,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1016,6 +1251,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1061,7 +1314,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1102,6 +1355,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1178,7 +1449,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1219,6 +1490,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1295,7 +1584,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1336,6 +1625,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1412,7 +1719,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1453,6 +1760,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1529,7 +1854,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1570,6 +1895,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1647,7 +1990,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1688,6 +2031,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1734,7 +2095,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1775,6 +2136,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1820,7 +2199,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1861,6 +2240,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1940,7 +2337,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1961,6 +2358,24 @@
           },
           "404": {
             "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2017,7 +2432,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED).",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED), or one that went unused for too long (TOKEN_EXPIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2028,6 +2443,24 @@
           },
           "404": {
             "description": "GAME_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2064,7 +2497,25 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2131,7 +2582,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2152,6 +2603,24 @@
           },
           "422": {
             "description": "Rejected by the rules (GAME_FULL, or INVALID_PHASE once the game has started).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2198,7 +2667,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2229,6 +2698,24 @@
           },
           "422": {
             "description": "INVALID_PHASE: the game is over, or you are already out of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2304,7 +2791,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2345,6 +2832,24 @@
           },
           "422": {
             "description": "INVALID_PHASE: the game ended or you are already out of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2501,7 +3006,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2542,6 +3047,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2627,7 +3150,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2668,6 +3191,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2721,7 +3262,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2762,6 +3303,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2815,7 +3374,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2856,6 +3415,24 @@
           },
           "422": {
             "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2917,6 +3494,8 @@
                   "INVALID_TRADE",
                   "TRADE_NOT_FOUND",
                   "NOT_REGISTERED",
+                  "TOKEN_EXPIRED",
+                  "RATE_LIMITED",
                   "NAME_TAKEN",
                   "ALREADY_IN_GAME",
                   "NOT_IN_GAME",
@@ -5197,7 +5776,8 @@
         "required": [
           "playerId",
           "name",
-          "token"
+          "token",
+          "tokenExpiresAt"
         ],
         "properties": {
           "playerId": {
@@ -5212,6 +5792,42 @@
             "type": "string",
             "format": "uuid",
             "description": "Your secret credential (a GUID). Shown once and stored only as a hash: keep it. Send as `Authorization: Bearer <token>` on every other request."
+          },
+          "tokenExpiresAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the token stops working if unused (epoch milliseconds), or null if tokens never expire here. Every authenticated request pushes this forward, so only a token that sits unused expires."
+          }
+        }
+      },
+      "TokenRotation": {
+        "type": "object",
+        "required": [
+          "token",
+          "tokenExpiresAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your new secret token. The old one stopped working the moment this was issued."
+          },
+          "tokenExpiresAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Same meaning as on registration."
           }
         }
       },
@@ -5220,6 +5836,7 @@
         "required": [
           "playerId",
           "name",
+          "tokenExpiresAt",
           "activeGameId"
         ],
         "properties": {
@@ -5228,6 +5845,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "tokenExpiresAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When your token stops working if unused (epoch milliseconds), or null if it never expires."
           },
           "activeGameId": {
             "oneOf": [

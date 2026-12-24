@@ -19,7 +19,7 @@ npm run build && npm start
 - `tests/` engine unit tests, API scenario tests, and whole games played by bots over HTTP (`tests/api/fullGame.test.ts`) next to the engine-level random-play simulation (`tests/engine/simulation.test.ts`)
 
 ## Usage
-0. **Register first.** `POST /api/v1/register` `{name}` → `{playerId, name, token}`. The only requirement is a unique name (ignoring case and spacing). `playerId` is your public GUID identity (the same in every game); `token` is your secret GUID, shown once. Every other endpoint (except `/health` and the OpenAPI document) needs `Authorization: Bearer <token>`; without it you get 401 `NOT_REGISTERED`. `GET /api/v1/me` shows who you are and which game you are in.
+0. **Register first.** `POST /api/v1/register` `{name}` → `{playerId, name, token, tokenExpiresAt}`. The only requirement is a unique name (ignoring case and spacing). `playerId` is your public GUID identity (the same in every game); `token` is your secret GUID, shown once. Every other endpoint (except `/health` and the OpenAPI document) needs `Authorization: Bearer <token>`; without it you get 401 `NOT_REGISTERED`. `GET /api/v1/me` shows who you are, when your token lapses and which game you are in. See Security below for token expiry, token replacement (`POST /api/v1/me/token`) and rate limits.
 1. **Rooms.** A game is a room that fills up and starts itself: 2 to 4 players. Alone, it waits. When a second player joins it starts after 30 seconds; each further player who joins restarts that 30 seconds; the 4th player starts it immediately. `state.startsAt` (epoch ms) tells clients when. There is no manual start. Find or make one:
    - `GET /api/v1/rooms` lists open rooms (not empty, full or started), fullest first
    - `POST /api/v1/rooms/quick-join` `{piece}` joins the fullest open room, or creates one if none is open
@@ -60,15 +60,29 @@ Games, registered players and rosters are stored in SQLite using Node's built-in
   | `RETAIN_FINISHED_GAMES_DAYS` | 30 | a finished game completely |
   | `ABANDON_IDLE_LOBBY_HOURS` | 24 | a room that has not changed in this long, freeing any player seated in it |
   | `ABANDON_IDLE_GAME_DAYS` | 7 | a started game nobody has acted in (only reachable with the turn clocks switched off) |
+  | `DELETE_EXPIRED_PLAYERS_DAYS` | 7 | a registered player whose token expired this long ago and who holds no seat in any game, which frees their name |
 
-  "Changed" means any action, join, leave or timer. Once a game's events are trimmed, `GET /games/:id/events` returns an empty list for it, but `lastSeq` and `state.eventSeq` still say where its feed ended. Registered players are never deleted. Registration is not affected. Invalid values stop the server from starting.
+  "Changed" means any action, join, leave or timer. Once a game's events are trimmed, `GET /games/:id/events` returns an empty list for it, but `lastSeq` and `state.eventSeq` still say where its feed ended. A registered player is only ever deleted by the last rule above; anyone who keeps using their token is safe. Invalid values stop the server from starting.
 - Tokens are stored as SHA-256 hashes. Names are unique through a database constraint (so simultaneous registrations cannot both win), and a player joining is saved together with their seat in one transaction.
 - Upgrading from the first persistence version (schema v1) keeps old games, but their seats have no registered owner, so they cannot be continued.
 - The database schema is versioned (`PRAGMA user_version`); a file written by a newer server is refused.
 - One server process should own the file: actions are serialised per game inside the process, not across processes. Running several instances needs a shared database such as Postgres behind the same `GameRepository` interface.
-- Nothing is ever deleted: finished games stay in the database.
+
+## Security
+- **Token expiry.** A token stops working `TOKEN_TTL_DAYS` (default 30; `0` = never) after it was last used. Every authenticated request pushes the expiry forward (written at most about once an hour), so a player who keeps playing never lapses. An expired token gets 401 `TOKEN_EXPIRED` and the player has to register again; the name is free again once the cleanup above has removed the old registration (a week later by default; sooner is not possible, since nothing proves the old owner is gone). Players registered before expiry existed get their first expiry the next time they use their token.
+- **Replacing a token.** `POST /api/v1/me/token` returns a new token and kills the current one at once, for a player who thinks theirs leaked. The new one is shown once.
+- **Rate limits.** Counted in memory per server process, with fixed windows. A refused request gets 429 `RATE_LIMITED`, a `Retry-After` header (seconds) and the usual error body. Responses from limited endpoints carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. `/health` and the OpenAPI document are never limited. Each limit is a whole number; `0` turns it off:
+
+  | Variable | Default | Limit |
+  |---|---|---|
+  | `RATE_LIMIT_REGISTER_PER_HOUR` | 10 | registrations per client address per hour (failed attempts count) |
+  | `RATE_LIMIT_REQUESTS_PER_MINUTE` | 300 | requests per registered player per minute, across every endpoint. A long-poll or an event stream counts once |
+  | `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` | 30 | rejected tokens per client address per minute. Past it the address gets 429 for the rest of the minute, even with a good token |
+
+- **Client address.** Limits that key on an address use the connection's address. Behind a reverse proxy set `TRUST_PROXY=true` so the address comes from `X-Forwarded-For`; leave it off otherwise, or callers could fake their address. Invalid values for any of these variables stop the server from starting.
+- Tests build the server without limits or expiry unless asked, so they are unaffected; `src/index.ts` switches both on.
 
 ## Status
 Implemented: full 40-space board data, movement and Go salary, doubles and three-doubles jail, jail exit (doubles, fine, card), landing on every space type (tax, Free Parking, Go To Jail), rent for streets, railroads and utilities, buy property, auctions (declined or unaffordable properties), mortgages and unmortgaging, building and selling houses/hotels with the even-build rule and bank supply limits, debt resolution (raise cash then pay), bankruptcy to a player or the bank, winner detection, and the Chance and Community Chest decks (shuffled per game, hidden order, Get Out of Jail Free cards), and trades (cash, properties and jail cards).
 
-Every rule area in CLAUDE.md is now implemented. Remaining work: stronger auth than a bearer token (passwords, token rotation or revocation), and a multi-instance database if you need to scale out.
+Every rule area in CLAUDE.md is now implemented. Remaining work: sign-in beyond a bearer token (passwords, a way back into a lapsed identity), and a multi-instance database if you need to scale out (rate-limit counters, like locks and timers, live in one process).

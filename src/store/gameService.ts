@@ -29,7 +29,7 @@ import {
   type GameState,
   type RandomSource,
 } from '../engine/index.js';
-import type { EventRecord, GameRepository, RegisteredPlayer } from './gameRepository.js';
+import type { AuthenticatedPlayer, EventRecord, GameRepository, RegisteredPlayer } from './gameRepository.js';
 import { SWEEP_INTERVAL_MS, type RetentionPolicy, type SweepResult } from './retention.js';
 
 /** How long a leave confirmation code stays valid. */
@@ -94,6 +94,8 @@ export class GameService {
     /** What to delete and when. null = keep everything (tests, throwaway servers). */
     private retention: RetentionPolicy | null = null,
     private onSweep: (result: SweepResult) => void = () => undefined,
+    /** A token stops working this long after it was last used (ms). 0 = never. */
+    private tokenTtlMs = 0,
   ) {}
 
   private cancelSweep: (() => void) | null = null;
@@ -300,7 +302,7 @@ export class GameService {
       this.disarm(id);
       this.listeners.delete(id);
     }
-    if (result.eventsPruned + result.finished.length + result.lobbies.length + result.idle.length > 0) this.onSweep(result);
+    if (result.eventsPruned + result.finished.length + result.lobbies.length + result.idle.length + result.players.length > 0) this.onSweep(result);
     return result;
   }
 
@@ -416,25 +418,54 @@ export class GameService {
   }
 
   /** Registers a new player. The only requirement is a name nobody else has (ignoring case and spacing). */
-  async register(name: string): Promise<{ playerId: string; name: string; token: string }> {
+  async register(name: string): Promise<{ playerId: string; name: string; token: string; tokenExpiresAt: number | null }> {
     const id = randomUUID();
     const token = randomUUID(); // secret: shown once, stored only as a hash
-    if ((await this.repo.registerPlayer({ id, name, token })) === 'name_taken') {
+    const tokenExpiresAt = this.newExpiry();
+    if ((await this.repo.registerPlayer({ id, name, token, tokenExpiresAt })) === 'name_taken') {
       throw new EngineError('NAME_TAKEN', `The name "${name}" is already registered`);
     }
-    return { playerId: id, name, token };
+    return { playerId: id, name, token, tokenExpiresAt };
   }
 
-  /** Resolves a bearer token to a registered player. Every route except registration needs this. */
-  async authenticate(token: string | undefined): Promise<RegisteredPlayer> {
+  private newExpiry(): number | null {
+    return this.tokenTtlMs > 0 ? this.now() + this.tokenTtlMs : null;
+  }
+
+  /**
+   * Resolves a bearer token to a registered player. Every route except registration needs this.
+   * A token lasts `tokenTtlMs` from its last use, so a player who keeps playing never lapses. The
+   * expiry is pushed forward at most about once an hour, so most requests cost no write.
+   */
+  async authenticate(token: string | undefined): Promise<AuthenticatedPlayer> {
     const player = token ? await this.repo.findPlayerByToken(token) : undefined;
     if (!player) throw new EngineError('NOT_REGISTERED', 'Register first, then send your token as "Authorization: Bearer <token>"');
+    const ttl = this.tokenTtlMs;
+    if (ttl <= 0) return player; // expiry is off, so a stored expiry from an earlier setting is ignored
+    const now = this.now();
+    if (player.tokenExpiresAt !== null && player.tokenExpiresAt <= now) {
+      throw new EngineError('TOKEN_EXPIRED', 'Your token expired because it was not used for too long. Register again to get a new one');
+    }
+    const refreshEvery = Math.min(3_600_000, ttl / 10);
+    if (player.tokenExpiresAt === null || player.tokenExpiresAt - now < ttl - refreshEvery) {
+      const tokenExpiresAt = now + ttl;
+      await this.repo.setTokenExpiry(player.id, tokenExpiresAt);
+      return { ...player, tokenExpiresAt };
+    }
     return player;
   }
 
+  /** Issues a new token and kills the old one at once, for a player who thinks theirs leaked. */
+  async rotateToken(player: RegisteredPlayer): Promise<{ token: string; tokenExpiresAt: number | null }> {
+    const token = randomUUID();
+    const tokenExpiresAt = this.newExpiry();
+    await this.repo.replaceToken(player.id, token, tokenExpiresAt);
+    return { token, tokenExpiresAt };
+  }
+
   /** The caller's identity and the unfinished game they are still playing in, if any. */
-  async me(player: RegisteredPlayer) {
-    return { playerId: player.id, name: player.name, activeGameId: (await this.activeGame(player.id))?.id ?? null };
+  async me(player: AuthenticatedPlayer) {
+    return { playerId: player.id, name: player.name, tokenExpiresAt: player.tokenExpiresAt, activeGameId: (await this.activeGame(player.id))?.id ?? null };
   }
 
   /** The unfinished game this player is still in. Bankrupt players are out, so they are free to join another. */

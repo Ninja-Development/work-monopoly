@@ -36,16 +36,29 @@ describe.each(backends)('GameRepository contract: %s', (_name, make) => {
 
   it('registers players with unique names and finds them by secret token', async () => {
     const repo = make();
-    expect(await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 'secret' })).toBe('ok');
-    expect(await repo.registerPlayer({ id: 'p2', name: ' ann ', token: 'other' })).toBe('name_taken');
-    expect(await repo.findPlayerByToken('secret')).toEqual({ id: 'p1', name: 'Ann' });
+    expect(await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 'secret', tokenExpiresAt: null })).toBe('ok');
+    expect(await repo.registerPlayer({ id: 'p2', name: ' ann ', token: 'other', tokenExpiresAt: null })).toBe('name_taken');
+    expect(await repo.findPlayerByToken('secret')).toEqual({ id: 'p1', name: 'Ann', tokenExpiresAt: null });
     expect(await repo.findPlayerByToken('Secret')).toBeUndefined();
     expect(await repo.findPlayerByToken('other')).toBeUndefined(); // the rejected registration stored nothing
   });
 
+  it('moves a token expiry, and replaces a token so only the new one works', async () => {
+    const repo = make();
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 'old', tokenExpiresAt: 100 });
+    await repo.setTokenExpiry('p1', 500);
+    expect((await repo.findPlayerByToken('old'))?.tokenExpiresAt).toBe(500);
+    await repo.setTokenExpiry('p1', null);
+    expect((await repo.findPlayerByToken('old'))?.tokenExpiresAt).toBeNull();
+
+    await repo.replaceToken('p1', 'new', 900);
+    expect(await repo.findPlayerByToken('old')).toBeUndefined();
+    expect(await repo.findPlayerByToken('new')).toEqual({ id: 'p1', name: 'Ann', tokenExpiresAt: 900 });
+  });
+
   it('lists the unfinished games a player has joined', async () => {
     const repo = make();
-    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't' });
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't', tokenExpiresAt: null });
     const a = startedGameN(2).state;
     const b = { ...startedGameN(2).state, id: 'game-b' };
     await repo.save(a, 'p1');
@@ -61,7 +74,7 @@ describe('SqliteGameRepository', () => {
   it('does not store tokens in clear text', async () => {
     const path = join(dir, 'hash.db');
     const repo = new SqliteGameRepository(path);
-    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 'plain-token-value' });
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 'plain-token-value', tokenExpiresAt: null });
     await repo.close();
     const { DatabaseSync } = await import('node:sqlite');
     const raw = new DatabaseSync(path);
@@ -73,7 +86,7 @@ describe('SqliteGameRepository', () => {
 
   it('rolls back the whole save when the seat cannot be stored', async () => {
     const repo = new SqliteGameRepository(':memory:');
-    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't' });
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't', tokenExpiresAt: null });
     const { state } = startedGameN(2);
     await repo.save(state, 'p1');
     await repo.save(state, 'p1'); // saving a seat twice is harmless (rejoining after leaving a lobby)
@@ -100,10 +113,27 @@ describe('SqliteGameRepository', () => {
 
     const repo = new SqliteGameRepository(path);
     expect((await repo.get('live'))!.id).toBe('live');
-    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't' });
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't', tokenExpiresAt: null });
     await repo.save((await repo.get('live'))!, 'p1');
     await repo.save((await repo.get('done'))!, 'p1');
     expect(await repo.unfinishedGameIds('p1')).toEqual(['live']); // the finished flag was back-filled from the stored phase
+    await repo.close();
+  });
+
+  it('upgrades a v4 database, leaving existing players without an expiry', async () => {
+    const path = join(dir, 'v4.db');
+    const { DatabaseSync } = await import('node:sqlite');
+    const first = new SqliteGameRepository(path);
+    await first.registerPlayer({ id: 'p1', name: 'Ann', token: 'secret', tokenExpiresAt: null });
+    await first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec('ALTER TABLE players DROP COLUMN token_expires_at; PRAGMA user_version = 4');
+    raw.close();
+
+    const repo = new SqliteGameRepository(path);
+    expect(await repo.findPlayerByToken('secret')).toEqual({ id: 'p1', name: 'Ann', tokenExpiresAt: null });
+    await repo.setTokenExpiry('p1', 42);
+    expect((await repo.findPlayerByToken('secret'))?.tokenExpiresAt).toBe(42);
     await repo.close();
   });
 
@@ -136,7 +166,7 @@ describe('a server restart', () => {
     // A brand-new app and repository over the same file: nothing is held in memory.
     const second = buildApp({ repo: new SqliteGameRepository(path), random: seededRandom(4) });
     expect(await viewGame(second, gameId, ann)).toEqual(before);
-    expect((await second.inject({ url: '/api/v1/me', headers: ann.headers })).json()).toEqual({ playerId: ann.playerId, name: 'Ann', activeGameId: gameId });
+    expect((await second.inject({ url: '/api/v1/me', headers: ann.headers })).json()).toEqual({ playerId: ann.playerId, name: 'Ann', tokenExpiresAt: null, activeGameId: gameId });
 
     // Ann's token still works and her seat still counts; the name stays taken; forged tokens fail.
     const next = before.availableActions[ann.playerId].includes('buy_property') ? 'decline-property' : 'end-turn';

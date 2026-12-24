@@ -6,6 +6,7 @@ import type { RetentionPolicy } from '../store/retention.js';
 import { buildOpenApiDocument } from './openapi.js';
 import { registerErrorHandler } from './errors.js';
 import { registerGameRoutes } from './routes/games.js';
+import { RateLimiter, type RateLimits } from './rateLimit.js';
 
 export interface AppDeps {
   repo?: GameRepository;
@@ -17,13 +18,21 @@ export interface AppDeps {
   schedule?: Scheduler;
   /** Delete old games and events by this policy (on startup, then hourly). Omit to keep everything. */
   retention?: RetentionPolicy;
+  /** Request limits. Omit to allow any rate (tests, trusted networks). */
+  rateLimits?: RateLimits;
+  /** Tokens stop working this long after last use (ms). Omit or 0 for tokens that never expire. */
+  tokenTtlMs?: number;
+  /** Read the client address from X-Forwarded-For. Only behind a proxy you control: the rate limits key on that address. */
+  trustProxy?: boolean;
 }
 
 export function buildApp(deps: AppDeps = {}) {
-  const app = Fastify({ logger: deps.logger ?? false });
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? false });
   const svc = new GameService(deps.repo ?? new InMemoryGameRepository(), deps.random ?? systemRandom, deps.now, deps.schedule, deps.retention ?? null, (r) =>
-    app.log.info({ eventsPruned: r.eventsPruned, finishedGames: r.finished.length, idleLobbies: r.lobbies.length, idleGames: r.idle.length }, 'retention sweep'),
+    app.log.info({ eventsPruned: r.eventsPruned, finishedGames: r.finished.length, idleLobbies: r.lobbies.length, idleGames: r.idle.length, expiredPlayers: r.players.length }, 'retention sweep'),
+    deps.tokenTtlMs ?? 0,
   );
+  const limiter = new RateLimiter(deps.rateLimits ?? { registerPerHour: 0, requestsPerMinute: 0, authFailuresPerMinute: 0 }, deps.now);
   // Re-arm the countdown of every waiting room, so a restart cannot strand one.
   app.addHook('onReady', async () => svc.recover());
   app.addHook('onClose', async () => svc.stop());
@@ -32,6 +41,6 @@ export function buildApp(deps: AppDeps = {}) {
   app.get('/health', async () => ({ status: 'ok' }));
   const spec = buildOpenApiDocument();
   app.get('/api/v1/openapi.json', async () => spec);
-  registerGameRoutes(app, svc);
+  registerGameRoutes(app, svc, limiter);
   return app;
 }

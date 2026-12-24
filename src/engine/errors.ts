@@ -19,6 +19,8 @@ export type EngineErrorCode =
   | 'INVALID_TRADE'
   | 'TRADE_NOT_FOUND'
   | 'NOT_REGISTERED'
+  | 'TOKEN_EXPIRED'
+  | 'RATE_LIMITED'
   | 'NAME_TAKEN'
   | 'ALREADY_IN_GAME'
   | 'NOT_IN_GAME'

@@ -11,6 +11,11 @@ export interface RetentionPolicy {
   idleLobbyMs: number;
   /** A started game that nobody has acted in is deleted. Only matters with the turn clocks switched off. */
   idleGameMs: number;
+  /**
+   * A player whose token expired this long ago, and who holds no seat in any game, is deleted, which
+   * frees their name. Only players with an expiry can be removed, so this does nothing while tokens never expire.
+   */
+  expiredPlayerMs: number;
 }
 
 /** What a sweep removed. */
@@ -21,9 +26,11 @@ export interface SweepResult {
   finished: string[];
   lobbies: string[];
   idle: string[];
+  /** Registered players deleted because their token expired and they have no seat anywhere. */
+  players: string[];
 }
 
-export const EMPTY_SWEEP: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [] };
+export const EMPTY_SWEEP: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [], players: [] };
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -33,6 +40,7 @@ export const DEFAULT_RETENTION: RetentionPolicy = {
   finishedGameMs: 30 * DAY,
   idleLobbyMs: 24 * HOUR,
   idleGameMs: 7 * DAY,
+  expiredPlayerMs: 7 * DAY,
 };
 
 /** How often the server sweeps. */
@@ -52,5 +60,6 @@ export function retentionFromEnv(env: Record<string, string | undefined> = proce
     finishedGameMs: read('RETAIN_FINISHED_GAMES_DAYS', DAY, DEFAULT_RETENTION.finishedGameMs),
     idleLobbyMs: read('ABANDON_IDLE_LOBBY_HOURS', HOUR, DEFAULT_RETENTION.idleLobbyMs),
     idleGameMs: read('ABANDON_IDLE_GAME_DAYS', DAY, DEFAULT_RETENTION.idleGameMs),
+    expiredPlayerMs: read('DELETE_EXPIRED_PLAYERS_DAYS', DAY, DEFAULT_RETENTION.expiredPlayerMs),
   };
 }

@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Action } from '../../engine/index.js';
 import { bidBody, confirmLeaveBody, createBody, eventsQuery, idParams, streamQuery, joinBody, registerBody, liftBody, spaceBody, tradeBody, tradeParams } from '../schemas.js';
-import type { RegisteredPlayer } from '../../store/gameRepository.js';
+import { EngineError } from '../../engine/index.js';
+import type { AuthenticatedPlayer } from '../../store/gameRepository.js';
 import type { GameService } from '../../store/gameService.js';
+import type { RateLimiter } from '../rateLimit.js';
 
 function bearer(req: FastifyRequest): string | undefined {
   return req.headers.authorization?.replace(/^Bearer\s+/i, '');
@@ -11,13 +13,14 @@ function bearer(req: FastifyRequest): string | undefined {
 declare module 'fastify' {
   interface FastifyRequest {
     /** The registered player making the request (set by the auth hook below). */
-    player: RegisteredPlayer;
+    player: AuthenticatedPlayer;
   }
 }
 
-export function registerGameRoutes(app: FastifyInstance, svc: GameService) {
+export function registerGameRoutes(app: FastifyInstance, svc: GameService, limiter: RateLimiter) {
   // Registration is the only open door: it hands out the credential everything else needs.
   app.post('/api/v1/register', async (req, reply) => {
+    limiter.guard(reply, 'registerPerHour', req.ip); // counts failed attempts too: they cost the same
     const { name } = registerBody.parse(req.body);
     return reply.status(201).send(await svc.register(name));
   });
@@ -27,8 +30,16 @@ export function registerGameRoutes(app: FastifyInstance, svc: GameService) {
   // hook on `app` itself would also lock out registration, /health and the OpenAPI document.)
   void app.register(async (secured) => {
     secured.decorateRequest('player');
-    secured.addHook('onRequest', async (req) => {
-      req.player = await svc.authenticate(bearer(req));
+    secured.addHook('onRequest', async (req, reply) => {
+      // An address that keeps sending bad credentials is refused before its next guess is even looked at.
+      limiter.guard(reply, 'authFailuresPerMinute', req.ip, { count: false });
+      try {
+        req.player = await svc.authenticate(bearer(req));
+      } catch (e) {
+        if (e instanceof EngineError && (e.code === 'NOT_REGISTERED' || e.code === 'TOKEN_EXPIRED')) limiter.guard(reply, 'authFailuresPerMinute', req.ip);
+        throw e;
+      }
+      limiter.guard(reply, 'requestsPerMinute', req.player.id);
     });
     registerSecuredRoutes(secured, svc);
   });
@@ -36,6 +47,7 @@ export function registerGameRoutes(app: FastifyInstance, svc: GameService) {
 
 function registerSecuredRoutes(app: FastifyInstance, svc: GameService) {
   app.get('/api/v1/me', async (req) => svc.me(req.player));
+  app.post('/api/v1/me/token', async (req) => svc.rotateToken(req.player));
 
   app.post('/api/v1/games', async (req, reply) => {
     return reply.status(201).send(await svc.create(createBody.parse(req.body)));

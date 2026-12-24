@@ -31,7 +31,7 @@ const ERROR_CODES = [
   'GAME_NOT_FOUND', 'PLAYER_NOT_FOUND', 'NOT_YOUR_TURN', 'INVALID_PHASE', 'INSUFFICIENT_FUNDS', 'INVALID_BID', 'NOT_OWNER',
   'ALREADY_MORTGAGED', 'NOT_MORTGAGED', 'HAS_BUILDINGS', 'NO_BUILDINGS', 'CANNOT_BUILD', 'NO_BUILDINGS_AVAILABLE',
   'MUST_BUILD_EVENLY', 'MUST_SELL_EVENLY', 'GAME_FULL', 'NOT_ENOUGH_PLAYERS', 'INVALID_TRADE', 'TRADE_NOT_FOUND',
-  'NOT_REGISTERED', 'NAME_TAKEN', 'ALREADY_IN_GAME', 'NOT_IN_GAME', 'LEAVE_NOT_CONFIRMED', 'NOT_IMPLEMENTED',
+  'NOT_REGISTERED', 'TOKEN_EXPIRED', 'RATE_LIMITED', 'NAME_TAKEN', 'ALREADY_IN_GAME', 'NOT_IN_GAME', 'LEAVE_NOT_CONFIRMED', 'NOT_IMPLEMENTED',
 ] as const satisfies readonly EngineErrorCode[];
 const _errors: Exhaustive<EngineErrorCode, typeof ERROR_CODES> = ERROR_CODES;
 
@@ -201,17 +201,26 @@ const components: Record<string, Json> = {
   },
   Registration: {
     type: 'object',
-    required: ['playerId', 'name', 'token'],
+    required: ['playerId', 'name', 'token', 'tokenExpiresAt'],
     properties: {
       playerId: { ...str, format: 'uuid', description: 'Your public identity (a GUID). It is the same in every game and appears in game state.' },
       name: str,
       token: { ...str, format: 'uuid', description: 'Your secret credential (a GUID). Shown once and stored only as a hash: keep it. Send as `Authorization: Bearer <token>` on every other request.' },
+      tokenExpiresAt: { ...nullable(int), description: 'When the token stops working if unused (epoch milliseconds), or null if tokens never expire here. Every authenticated request pushes this forward, so only a token that sits unused expires.' },
+    },
+  },
+  TokenRotation: {
+    type: 'object',
+    required: ['token', 'tokenExpiresAt'],
+    properties: {
+      token: { ...str, format: 'uuid', description: 'Your new secret token. The old one stopped working the moment this was issued.' },
+      tokenExpiresAt: { ...nullable(int), description: 'Same meaning as on registration.' },
     },
   },
   Me: {
     type: 'object',
-    required: ['playerId', 'name', 'activeGameId'],
-    properties: { playerId: str, name: str, activeGameId: { ...nullable(str), description: 'The unfinished game you are still playing in, or null if you are free to join one.' } },
+    required: ['playerId', 'name', 'tokenExpiresAt', 'activeGameId'],
+    properties: { playerId: str, name: str, tokenExpiresAt: { ...nullable(int), description: 'When your token stops working if unused (epoch milliseconds), or null if it never expires.' }, activeGameId: { ...nullable(str), description: 'The unfinished game you are still playing in, or null if you are free to join one.' } },
   },
   LeaveConfirmation: {
     type: 'object',
@@ -264,6 +273,11 @@ const components: Record<string, Json> = {
 };
 
 const errorResponse = (description: string) => ({ description, content: { 'application/json': { schema: ref('Error') } } });
+const rateLimited = {
+  description: 'RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.',
+  headers: { 'Retry-After': { description: 'Seconds until you may try again.', schema: { type: 'integer' } } },
+  content: { 'application/json': { schema: ref('Error') } },
+};
 const ok = (schemaName: string, description = 'Success') => ({ description, content: { 'application/json': { schema: ref(schemaName) } } });
 
 interface Route {
@@ -296,6 +310,7 @@ export const ROUTES: Route[] = [
   { method: 'get', path: '/health', summary: 'Liveness check', tag: 'Meta' },
   { method: 'post', path: '/api/v1/register', summary: 'Register as a player', description: 'The only requirement is a unique name (ignoring case and extra spaces). Returns your player id and the secret token every other endpoint needs. This is the one endpoint that needs no credentials.', tag: 'Players', body: registerBody, success: { status: '201', schema: 'Registration' } },
   { method: 'get', path: '/api/v1/me', summary: 'Who am I, and which game am I in?', tag: 'Players', auth: true, success: { status: '200', schema: 'Me' } },
+  { method: 'post', path: '/api/v1/me/token', summary: 'Replace my token', description: 'Issues a new token and invalidates the current one immediately. Use it if you think the token leaked. Store the new one before doing anything else: it is shown once.', tag: 'Players', auth: true, success: { status: '200', schema: 'TokenRotation' } },
   { method: 'get', path: '/api/v1/openapi.json', summary: 'This OpenAPI document', tag: 'Meta' },
   { method: 'post', path: '/api/v1/games', summary: 'Create a room', description: 'A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules).', tag: 'Games', auth: true, body: createBody, bodyRequired: false, success: { status: '201', schema: 'GameView' } },
   { method: 'get', path: '/api/v1/games/:id', summary: 'Get the full state and every player\'s available actions', tag: 'Games', auth: true, success: { status: '200', schema: 'GameView' } },
@@ -336,7 +351,7 @@ function operation(route: Route): Json {
   const responses: Record<string, Json> = {};
   if (route.sse) {
     responses['200'] = { description: 'An open text/event-stream. Each event has `id` (its sequence number), `event` (its type) and `data` (the JSON record). Send `Last-Event-ID` to resume.', content: { 'text/event-stream': { schema: { type: 'string' } } } };
-    responses['401'] = errorResponse('Missing or unknown bearer token (NOT_REGISTERED).');
+    responses['401'] = errorResponse('Missing or unknown bearer token (NOT_REGISTERED), or one that went unused for too long (TOKEN_EXPIRED).');
     responses['404'] = errorResponse('GAME_NOT_FOUND.');
   } else if (route.path === '/health') {
     responses['200'] = { description: 'Alive', content: { 'application/json': { schema: { type: 'object', properties: { status: { const: 'ok' } } } } } };
@@ -345,7 +360,7 @@ function operation(route: Route): Json {
   } else {
     responses[route.success!.status] = ok(route.success!.schema);
     if (route.body) responses['400'] = errorResponse('The request body or parameters failed validation (VALIDATION_ERROR).');
-    if (route.auth) responses['401'] = errorResponse('Missing or unknown bearer token (NOT_REGISTERED): register first.');
+    if (route.auth) responses['401'] = errorResponse('Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.');
     if (route.path.includes(':id')) responses['404'] = errorResponse('GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.');
     if (route.auth && route.path.includes(':id')) responses['403'] = errorResponse('NOT_IN_GAME: you are registered but have not joined this game.');
     if (route.path === '/api/v1/register') responses['409'] = errorResponse('NAME_TAKEN: someone has already registered that name.');
@@ -362,6 +377,7 @@ function operation(route: Route): Json {
       responses['422'] = errorResponse('Rejected by the rules (GAME_FULL, or INVALID_PHASE once the game has started).');
     }
   }
+  if (route.auth || route.path === '/api/v1/register') responses['429'] = rateLimited;
   return {
     summary: route.summary,
     ...(route.description ? { description: route.description } : {}),
@@ -387,7 +403,9 @@ export function buildOpenApiDocument(): Json {
       description:
         'A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\n' +
         'Register first (`POST /api/v1/register`) to receive a token, then send it as `Authorization: Bearer <token>` on every other request. Errors always have the shape `{ "error": { "code", "message" } }`. ' +
-        'Actions on one game are serialised, so concurrent requests never interleave.',
+        'Actions on one game are serialised, so concurrent requests never interleave.\n\n' +
+        'Tokens expire after a period without use (30 days by default) and every request pushes the expiry forward; `POST /api/v1/me/token` swaps a token for a new one. ' +
+        'Requests are rate limited per player (and registration and bad credentials per address). Limited endpoints send `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) headers, and a refused request gets 429 with `Retry-After`.',
     },
     servers: [{ url: '/' }],
     tags: [

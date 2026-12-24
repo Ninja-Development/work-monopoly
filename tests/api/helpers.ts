@@ -1,4 +1,4 @@
-import { buildApp } from '../../src/api/server.js';
+import { buildApp, type AppDeps } from '../../src/api/server.js';
 import { seededRandom, type RandomSource } from '../../src/engine/index.js';
 import { InMemoryGameRepository, type GameRepository } from '../../src/store/gameRepository.js';
 import type { RetentionPolicy } from '../../src/store/retention.js';
@@ -54,6 +54,7 @@ export function world(
   startAt = 1_000_000,
   random: RandomSource = seededRandom(2),
   retention?: RetentionPolicy,
+  extra: Partial<AppDeps> = {},
 ) {
   let clock = startAt;
   const repo = typeof repoOrMake === 'function' ? repoOrMake(() => clock) : repoOrMake;
@@ -63,6 +64,7 @@ export function world(
     random,
     now: () => clock,
     retention,
+    ...extra,
     schedule: (fn, ms) => {
       const t = { fn, at: clock + ms, cancelled: false };
       timers.push(t);

@@ -2,10 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
-import { hashToken, nameKey, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
+import { hashToken, nameKey, type AuthenticatedPlayer, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /**
  * Stores each game as one JSON document, which keeps the engine's state shape free to evolve
@@ -84,6 +84,10 @@ export class SqliteGameRepository implements GameRepository {
         );
       `);
     }
+    if (current < 5) {
+      // Null = no expiry yet. Existing players get one the next time they use their token.
+      this.db.exec('ALTER TABLE players ADD COLUMN token_expires_at INTEGER');
+    }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 
@@ -115,11 +119,11 @@ export class SqliteGameRepository implements GameRepository {
     }
   }
 
-  async registerPlayer({ id, name, token }: RegisteredPlayer & { token: string }): Promise<'ok' | 'name_taken'> {
+  async registerPlayer({ id, name, token, tokenExpiresAt }: RegisteredPlayer & { token: string; tokenExpiresAt: number | null }): Promise<'ok' | 'name_taken'> {
     try {
       this.db
-        .prepare('INSERT INTO players (id, name, name_key, token_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, name, nameKey(name), hashToken(token), new Date().toISOString());
+        .prepare('INSERT INTO players (id, name, name_key, token_hash, created_at, token_expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, name, nameKey(name), hashToken(token), new Date(this.clock()).toISOString(), tokenExpiresAt);
       return 'ok';
     } catch (e) {
       // The UNIQUE constraint on name_key is the source of truth, so two simultaneous registrations cannot both win.
@@ -128,8 +132,19 @@ export class SqliteGameRepository implements GameRepository {
     }
   }
 
-  async findPlayerByToken(token: string): Promise<RegisteredPlayer | undefined> {
-    return this.db.prepare('SELECT id, name FROM players WHERE token_hash = ?').get(hashToken(token)) as RegisteredPlayer | undefined;
+  async findPlayerByToken(token: string): Promise<AuthenticatedPlayer | undefined> {
+    const row = this.db.prepare('SELECT id, name, token_expires_at AS expires FROM players WHERE token_hash = ?').get(hashToken(token)) as
+      | { id: string; name: string; expires: number | null }
+      | undefined;
+    return row ? { id: row.id, name: row.name, tokenExpiresAt: row.expires } : undefined;
+  }
+
+  async setTokenExpiry(playerId: string, expiresAt: number | null): Promise<void> {
+    this.db.prepare('UPDATE players SET token_expires_at = ? WHERE id = ?').run(expiresAt, playerId);
+  }
+
+  async replaceToken(playerId: string, token: string, expiresAt: number | null): Promise<void> {
+    this.db.prepare('UPDATE players SET token_hash = ?, token_expires_at = ? WHERE id = ?').run(hashToken(token), expiresAt, playerId);
   }
 
   async gameIdsInPhase(phase: GamePhase): Promise<string[]> {
@@ -153,7 +168,7 @@ export class SqliteGameRepository implements GameRepository {
   }
 
   async sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult> {
-    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [] };
+    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [], players: [] };
     // updated_at is an ISO timestamp, which sorts the same as time does.
     const before = (ms: number) => new Date(nowMs - ms).toISOString();
     const ids = (where: string, cutoff: string) => (this.db.prepare(`SELECT id FROM games WHERE ${where} AND updated_at <= ?`).all(cutoff) as { id: string }[]).map((r) => r.id);
@@ -169,6 +184,19 @@ export class SqliteGameRepository implements GameRepository {
           .prepare('DELETE FROM game_events WHERE game_id IN (SELECT id FROM games WHERE finished = 1 AND updated_at <= ?)')
           .run(before(policy.finishedEventsMs));
         result.eventsPruned = Number(r.changes);
+      }
+      if (policy.expiredPlayerMs > 0) {
+        // Deleted after the games above, so players whose only seats were in swept games can go too.
+        result.players = (
+          this.db
+            .prepare(
+              `SELECT id FROM players WHERE token_expires_at IS NOT NULL AND token_expires_at <= ?
+               AND NOT EXISTS (SELECT 1 FROM game_players WHERE player_id = players.id)`,
+            )
+            .all(nowMs - policy.expiredPlayerMs) as { id: string }[]
+        ).map((r) => r.id);
+        const delPlayer = this.db.prepare('DELETE FROM players WHERE id = ?');
+        for (const id of result.players) delPlayer.run(id);
       }
       this.db.exec('COMMIT');
     } catch (e) {

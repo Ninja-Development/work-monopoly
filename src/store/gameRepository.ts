@@ -16,6 +16,12 @@ export interface RegisteredPlayer {
   name: string;
 }
 
+/** A registered player as seen by authentication: who they are and when their token stops working. */
+export interface AuthenticatedPlayer extends RegisteredPlayer {
+  /** Epoch milliseconds; null when the token has no expiry (yet). */
+  tokenExpiresAt: number | null;
+}
+
 /**
  * Persistence seam. Implementations: in-memory (tests, throwaway servers) and SQLite.
  * Game actions are serialised per game by GameService, so implementations need not lock.
@@ -31,9 +37,13 @@ export interface GameRepository {
   eventsAfter(gameId: string, afterSeq: number, limit: number): Promise<EventRecord[]>;
 
   /** Stores a new player. Returns 'name_taken' (and stores nothing) if the name is already registered. */
-  registerPlayer(player: RegisteredPlayer & { token: string }): Promise<'ok' | 'name_taken'>;
-  /** Resolves a secret token to its registered player, or undefined if unknown. */
-  findPlayerByToken(token: string): Promise<RegisteredPlayer | undefined>;
+  registerPlayer(player: RegisteredPlayer & { token: string; tokenExpiresAt: number | null }): Promise<'ok' | 'name_taken'>;
+  /** Resolves a secret token to its registered player, or undefined if unknown. Does not check expiry. */
+  findPlayerByToken(token: string): Promise<AuthenticatedPlayer | undefined>;
+  /** Moves a player's token expiry (null = never). */
+  setTokenExpiry(playerId: string, expiresAt: number | null): Promise<void>;
+  /** Swaps the player's token for a new one; the old token stops working at once. */
+  replaceToken(playerId: string, token: string, expiresAt: number | null): Promise<void>;
   /** Ids of the games this player has joined that are not finished (they may still be bankrupt in them). */
   unfinishedGameIds(playerId: string): Promise<string[]>;
   /** Ids of games currently in the given phase (open rooms, running auctions), oldest first. */
@@ -56,6 +66,8 @@ export class InMemoryGameRepository implements GameRepository {
   private games = new Map<string, GameState>();
   private players = new Map<string, RegisteredPlayer>(); // by id
   private byToken = new Map<string, string>(); // token hash -> player id
+  private tokenHash = new Map<string, string>(); // player id -> current token hash
+  private expiry = new Map<string, number | null>(); // player id -> token expiry
   private names = new Set<string>(); // name keys
   private members = new Map<string, Set<string>>(); // player id -> game ids
   private events = new Map<string, EventRecord[]>(); // game id -> its feed
@@ -79,18 +91,33 @@ export class InMemoryGameRepository implements GameRepository {
     }
   }
 
-  async registerPlayer({ id, name, token }: RegisteredPlayer & { token: string }) {
+  async registerPlayer({ id, name, token, tokenExpiresAt }: RegisteredPlayer & { token: string; tokenExpiresAt: number | null }) {
     const key = nameKey(name);
     if (this.names.has(key)) return 'name_taken' as const;
     this.names.add(key);
     this.players.set(id, { id, name });
     this.byToken.set(hashToken(token), id);
+    this.tokenHash.set(id, hashToken(token));
+    this.expiry.set(id, tokenExpiresAt);
     return 'ok' as const;
   }
 
   async findPlayerByToken(token: string) {
     const id = this.byToken.get(hashToken(token));
-    return id ? this.players.get(id) : undefined;
+    const player = id ? this.players.get(id) : undefined;
+    return player ? { ...player, tokenExpiresAt: this.expiry.get(player.id) ?? null } : undefined;
+  }
+
+  async setTokenExpiry(playerId: string, expiresAt: number | null) {
+    if (this.players.has(playerId)) this.expiry.set(playerId, expiresAt);
+  }
+
+  async replaceToken(playerId: string, token: string, expiresAt: number | null) {
+    const old = this.tokenHash.get(playerId);
+    if (old) this.byToken.delete(old);
+    this.byToken.set(hashToken(token), playerId);
+    this.tokenHash.set(playerId, hashToken(token));
+    this.expiry.set(playerId, expiresAt);
   }
 
   async gameIdsInPhase(phase: GamePhase) {
@@ -106,7 +133,7 @@ export class InMemoryGameRepository implements GameRepository {
   }
 
   async sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult> {
-    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [] };
+    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [], players: [] };
     const older = (id: string, ms: number) => ms > 0 && nowMs - (this.touched.get(id) ?? nowMs) >= ms;
     for (const game of [...this.games.values()]) {
       const bucket = game.phase === 'finished' && older(game.id, policy.finishedGameMs) ? result.finished
@@ -122,6 +149,17 @@ export class InMemoryGameRepository implements GameRepository {
       } else if (game.phase === 'finished' && older(game.id, policy.finishedEventsMs)) {
         result.eventsPruned += this.events.get(game.id)?.length ?? 0;
         this.events.delete(game.id);
+      }
+    }
+    if (policy.expiredPlayerMs > 0) {
+      for (const [id, expiresAt] of [...this.expiry]) {
+        if (expiresAt === null || nowMs - expiresAt < policy.expiredPlayerMs || (this.members.get(id)?.size ?? 0) > 0) continue;
+        const player = this.players.get(id);
+        if (player) this.names.delete(nameKey(player.name));
+        const hash = this.tokenHash.get(id);
+        if (hash) this.byToken.delete(hash);
+        for (const map of [this.players, this.tokenHash, this.expiry, this.members]) map.delete(id);
+        result.players.push(id);
       }
     }
     return result;

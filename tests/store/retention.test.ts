@@ -7,7 +7,7 @@ import { startedGameN } from '../helpers.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const policy: RetentionPolicy = { finishedEventsMs: 7 * DAY, finishedGameMs: 30 * DAY, idleLobbyMs: DAY, idleGameMs: 7 * DAY };
+const policy: RetentionPolicy = { finishedEventsMs: 7 * DAY, finishedGameMs: 30 * DAY, idleLobbyMs: DAY, idleGameMs: 7 * DAY, expiredPlayerMs: 7 * DAY };
 const T0 = 1_000_000_000_000;
 
 const backends: [string, (clock: () => number) => GameRepository][] = [
@@ -25,7 +25,7 @@ describe.each(backends)('retention: %s', (_name, make) => {
     const lobby: GameState = createGame({}, 'lobby');
     const running = { ...startedGameN(2, {}, seededRandom(1)).state, id: 'running' };
     const finished: GameState = { ...startedGameN(2, {}, seededRandom(2)).state, id: 'finished', phase: 'finished' };
-    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't' });
+    await repo.registerPlayer({ id: 'p1', name: 'Ann', token: 't', tokenExpiresAt: null });
     await repo.save(lobby, 'p1', [event(1)]);
     await repo.save(running, undefined, [event(1), event(2)]);
     await repo.save(finished, undefined, [event(1), event(2), event(3)]);
@@ -37,7 +37,7 @@ describe.each(backends)('retention: %s', (_name, make) => {
     const { repo, advance, nowMs } = await setup();
     advance(HOUR);
     const r = await repo.sweep(policy, nowMs());
-    expect(r).toEqual({ eventsPruned: 0, finished: [], lobbies: [], idle: [] });
+    expect(r).toEqual({ eventsPruned: 0, finished: [], lobbies: [], idle: [], players: [] });
     expect(await ids(repo)).toEqual(['lobby', 'running', 'finished']);
   });
 
@@ -76,31 +76,75 @@ describe.each(backends)('retention: %s', (_name, make) => {
   it('prunes a finished game\'s events first, and keeps the game itself', async () => {
     const { repo, advance, nowMs } = await setup();
     advance(7 * DAY);
-    const r = await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0 }, nowMs());
+    const r = await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0, expiredPlayerMs: 0 }, nowMs());
     expect(r.eventsPruned).toBe(3);
     expect(r.finished).toEqual([]);
     expect((await repo.get('finished'))?.phase).toBe('finished');
     expect(await repo.eventsAfter('finished', 0, 10)).toEqual([]);
     expect((await repo.eventsAfter('running', 0, 10)).map((e) => e.seq)).toEqual([1, 2]); // other games keep theirs
     // Nothing more to prune the next time.
-    expect((await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0 }, nowMs())).eventsPruned).toBe(0);
+    expect((await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0, expiredPlayerMs: 0 }, nowMs())).eventsPruned).toBe(0);
   });
 
   it('deletes a finished game completely after a month', async () => {
     const { repo, advance, nowMs } = await setup();
     advance(30 * DAY);
-    const r = await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0 }, nowMs());
+    const r = await repo.sweep({ ...policy, idleLobbyMs: 0, idleGameMs: 0, expiredPlayerMs: 0 }, nowMs());
     expect(r.finished).toEqual(['finished']);
     expect(r.eventsPruned).toBe(0); // gone with the game, not counted twice
     expect(await repo.get('finished')).toBeUndefined();
     expect(await repo.eventsAfter('finished', 0, 10)).toEqual([]);
   });
 
+  describe('players whose token expired', () => {
+    const only = { ...policy, finishedEventsMs: 0, finishedGameMs: 0, idleLobbyMs: 0, idleGameMs: 0 };
+
+    it('deletes one a week after expiry that holds no seat, freeing the name and the token', async () => {
+      const { repo, advance, nowMs } = await setup();
+      await repo.registerPlayer({ id: 'gone', name: 'Gone', token: 'g', tokenExpiresAt: T0 + DAY });
+      advance(DAY + 6 * DAY);
+      expect((await repo.sweep(only, nowMs())).players).toEqual([]); // expired 6 days ago
+      advance(DAY);
+      expect((await repo.sweep(only, nowMs())).players).toEqual(['gone']);
+      expect(await repo.findPlayerByToken('g')).toBeUndefined();
+      expect(await repo.registerPlayer({ id: 'new', name: 'gone', token: 'n', tokenExpiresAt: null })).toBe('ok');
+    });
+
+    it('keeps one that still holds a seat, one whose token never expires, and one that has not expired', async () => {
+      const { repo, advance, nowMs } = await setup();
+      await repo.registerPlayer({ id: 'seated', name: 'Seated', token: 's', tokenExpiresAt: T0 + DAY });
+      await repo.save({ ...startedGameN(2, {}, seededRandom(3)).state, id: 'held' }, 'seated');
+      await repo.registerPlayer({ id: 'forever', name: 'Forever', token: 'f', tokenExpiresAt: null });
+      await repo.registerPlayer({ id: 'live', name: 'Live', token: 'l', tokenExpiresAt: T0 + 100 * DAY });
+      advance(30 * DAY);
+      expect((await repo.sweep(only, nowMs())).players).toEqual([]);
+      expect(await repo.findPlayerByToken('s')).toBeDefined();
+    });
+
+    it('deletes one whose only seat was in a game swept in the same pass', async () => {
+      const { repo, advance, nowMs } = await setup();
+      await repo.registerPlayer({ id: 'seated', name: 'Seated', token: 's', tokenExpiresAt: T0 + DAY });
+      await repo.save({ ...createGame({}, 'tmp-lobby') }, 'seated');
+      advance(30 * DAY);
+      const r = await repo.sweep(policy, nowMs());
+      expect(r.lobbies).toContain('tmp-lobby');
+      expect(r.players).toContain('seated');
+      expect(await repo.findPlayerByToken('s')).toBeUndefined();
+    });
+
+    it('is off when set to 0', async () => {
+      const { repo, advance, nowMs } = await setup();
+      await repo.registerPlayer({ id: 'gone', name: 'Gone', token: 'g', tokenExpiresAt: T0 + DAY });
+      advance(1000 * DAY);
+      expect((await repo.sweep({ ...only, expiredPlayerMs: 0 }, nowMs())).players).toEqual([]);
+    });
+  });
+
   it('does nothing for a rule set to 0', async () => {
     const { repo, advance, nowMs } = await setup();
     advance(1000 * DAY);
-    const r = await repo.sweep({ finishedEventsMs: 0, finishedGameMs: 0, idleLobbyMs: 0, idleGameMs: 0 }, nowMs());
-    expect(r).toEqual({ eventsPruned: 0, finished: [], lobbies: [], idle: [] });
+    const r = await repo.sweep({ finishedEventsMs: 0, finishedGameMs: 0, idleLobbyMs: 0, idleGameMs: 0, expiredPlayerMs: 0 }, nowMs());
+    expect(r).toEqual({ eventsPruned: 0, finished: [], lobbies: [], idle: [], players: [] });
     expect(await ids(repo)).toEqual(['lobby', 'running', 'finished']);
     expect(await repo.eventsAfter('finished', 0, 10)).toHaveLength(3);
   });
@@ -109,13 +153,18 @@ describe.each(backends)('retention: %s', (_name, make) => {
 describe('retention settings from the environment', () => {
   it('has sensible defaults', () => {
     expect(retentionFromEnv({})).toEqual(DEFAULT_RETENTION);
-    expect(DEFAULT_RETENTION).toEqual({ finishedEventsMs: 7 * DAY, finishedGameMs: 30 * DAY, idleLobbyMs: DAY, idleGameMs: 7 * DAY });
+    expect(DEFAULT_RETENTION).toEqual({ finishedEventsMs: 7 * DAY, finishedGameMs: 30 * DAY, idleLobbyMs: DAY, idleGameMs: 7 * DAY, expiredPlayerMs: 7 * DAY });
   });
 
   it('reads whole days and hours, with 0 turning a rule off', () => {
     expect(
       retentionFromEnv({ RETAIN_FINISHED_EVENTS_DAYS: '1', RETAIN_FINISHED_GAMES_DAYS: '0', ABANDON_IDLE_LOBBY_HOURS: '3', ABANDON_IDLE_GAME_DAYS: '14' }),
-    ).toEqual({ finishedEventsMs: DAY, finishedGameMs: 0, idleLobbyMs: 3 * HOUR, idleGameMs: 14 * DAY });
+    ).toEqual({ finishedEventsMs: DAY, finishedGameMs: 0, idleLobbyMs: 3 * HOUR, idleGameMs: 14 * DAY, expiredPlayerMs: 7 * DAY });
+  });
+
+  it('reads the expired-player rule too', () => {
+    expect(retentionFromEnv({ DELETE_EXPIRED_PLAYERS_DAYS: '3' }).expiredPlayerMs).toBe(3 * DAY);
+    expect(retentionFromEnv({ DELETE_EXPIRED_PLAYERS_DAYS: '0' }).expiredPlayerMs).toBe(0);
   });
 
   it('refuses nonsense at startup rather than deleting on a guess', () => {

@@ -108,7 +108,7 @@ describe.each([
     expect(second.statusCode).toBe(409);
     expect(second.json().error.code).toBe('ALREADY_IN_GAME');
     expect(second.json().error.message).toContain(a);
-    expect((await app.inject({ url: '/api/v1/me', headers: ann.headers })).json()).toEqual({ playerId: ann.playerId, name: 'Ann', activeGameId: a });
+    expect((await app.inject({ url: '/api/v1/me', headers: ann.headers })).json()).toEqual({ playerId: ann.playerId, name: 'Ann', tokenExpiresAt: null, activeGameId: a });
     // Game b was not touched
     const viewB = (await app.inject({ url: `/api/v1/games/${b}`, headers: ann.headers })).json();
     expect(viewB.state.players).toEqual([]);

@@ -1,3 +1,4 @@
+import { RateLimiter } from '../../src/api/rateLimit.js';
 import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ async function registeredRoutes(): Promise<string[]> {
   });
   app.get('/health', async () => ({}));
   app.get('/api/v1/openapi.json', async () => ({}));
-  registerGameRoutes(app, {} as GameService);
+  registerGameRoutes(app, {} as GameService, new RateLimiter({ registerPerHour: 0, requestsPerMinute: 0, authFailuresPerMinute: 0 }));
   await app.ready(); // child plugin contexts register their routes on ready
   return [...found].sort();
 }
