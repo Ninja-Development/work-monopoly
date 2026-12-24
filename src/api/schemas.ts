@@ -1,0 +1,53 @@
+import { z } from 'zod';
+
+/** Request schemas. Shared by the route handlers and the OpenAPI generator, so the spec cannot drift. */
+export const createBody = z
+  .object({
+    startingCash: z.number().int().positive().optional(),
+    freeParkingJackpot: z.boolean().optional(),
+    auctionsEnabled: z.boolean().optional(),
+    /** 2 to 4 players. Default 4. */
+    maxPlayers: z.number().int().min(2).max(4).optional(),
+    /** Seconds a bidder has to bid or pass before being passed automatically. 0 = no limit. Default 30. */
+    auctionTurnSeconds: z.number().int().min(0).max(600).optional(),
+    /** Seconds the player on the move has to roll, decide on a purchase or end their turn before the engine does it for them. 0 = no limit. Default 60. */
+    turnSeconds: z.number().int().min(0).max(3600).optional(),
+    /** Seconds a player in debt has to settle it before they are declared bankrupt. 0 = no limit. Default 120. */
+    debtSeconds: z.number().int().min(0).max(3600).optional(),
+    /** Remove a player the engine has had to act for this many times in a row. 0 = never. Default 6. */
+    forfeitAfterTimeouts: z.number().int().min(0).max(100).optional(),
+    /** Seconds the room waits after a player joins before starting. 0 starts as soon as two have joined. Default 30. */
+    startCountdownSeconds: z.number().int().min(0).max(600).optional(),
+  })
+  .default({});
+/** The only requirement to register is a name; uniqueness is checked by the store (case-insensitively). */
+export const registerBody = z.object({ name: z.string().trim().min(1).max(40) });
+/** The player's name comes from their registration; the body only picks a board piece. */
+export const joinBody = z.object({ piece: z.string().trim().min(1).max(20) });
+/** Query for the polling event feed. Query strings arrive as text, so numbers are coerced. */
+export const eventsQuery = z.object({
+  /** Return events with a sequence number above this. 0 = from the start. */
+  after: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  /** If there is nothing new, wait up to this many seconds for the next event (long polling). */
+  waitSeconds: z.coerce.number().int().min(0).max(30).default(0),
+});
+export const streamQuery = z.object({ after: z.coerce.number().int().min(0).optional() });
+export const confirmLeaveBody = z.object({ confirmationCode: z.string().min(1) });
+export const idParams = z.object({ id: z.string().min(1) });
+export const bidBody = z.object({ amount: z.number().int().positive() });
+export const spaceBody = z.object({ spaceIndex: z.number().int().min(0).max(39) });
+
+export const assets = z
+  .object({
+    cash: z.number().int().min(0).default(0),
+    properties: z.array(z.number().int().min(0).max(39)).default([]),
+    jailCards: z.array(z.enum(['chance', 'community_chest'])).default([]),
+  })
+  .default({ cash: 0, properties: [], jailCards: [] });
+export const spaceList = z.array(z.number().int().min(0).max(39)).default([]);
+// `unmortgage`: mortgaged properties the proposer receives and lifts at once (paying the full lift cost rather than the 10% fee).
+export const tradeBody = z.object({ toPlayerId: z.string().min(1), give: assets, receive: assets, unmortgage: spaceList });
+// Optional body for answering a trade or paying a debt: the mortgaged properties to lift immediately.
+export const liftBody = z.object({ unmortgage: spaceList }).optional();
+export const tradeParams = z.object({ id: z.string().min(1), tradeId: z.string().min(1) });

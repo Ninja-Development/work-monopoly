@@ -1,0 +1,156 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
+import { hashToken, nameKey, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
+
+const SCHEMA_VERSION = 4;
+
+/**
+ * Stores each game as one JSON document, which keeps the engine's state shape free to evolve
+ * without migrations for every field. The engine is the only reader or writer of that JSON.
+ * Uses Node's built-in SQLite (no native dependency); a single server process owns the file.
+ */
+export class SqliteGameRepository implements GameRepository {
+  private db: DatabaseSync;
+
+  /** `path` is a file path, or ':memory:' for a private in-memory database. */
+  constructor(path: string) {
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    this.db = new DatabaseSync(path);
+    try {
+      // WAL keeps readers from blocking the writer and survives a crash mid-write.
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+      this.migrate();
+    } catch (e) {
+      this.db.close(); // do not leak the file handle when the database is unusable
+      throw e;
+    }
+  }
+
+  private migrate() {
+    const { user_version: current } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (current > SCHEMA_VERSION) throw new Error(`Database schema v${current} is newer than this server supports (v${SCHEMA_VERSION})`);
+    if (current < 1) {
+      this.db.exec(`
+        CREATE TABLE games (
+          id TEXT PRIMARY KEY,
+          state TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+    }
+    if (current < 2) {
+      // v1 issued a token per game seat. Registration replaces that: players now have one identity.
+      // Seats from v1 games have no registered owner, so those games cannot be continued.
+      this.db.exec(`
+        DROP TABLE IF EXISTS player_tokens;
+        ALTER TABLE games ADD COLUMN finished INTEGER NOT NULL DEFAULT 0;
+        UPDATE games SET finished = 1 WHERE json_extract(state, '$.phase') = 'finished';
+        CREATE TABLE players (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          name_key TEXT NOT NULL UNIQUE,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE game_players (
+          game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+          player_id TEXT NOT NULL REFERENCES players(id),
+          PRIMARY KEY (game_id, player_id)
+        );
+        CREATE INDEX game_players_player ON game_players(player_id);
+      `);
+    }
+    if (current < 3) {
+      // The phase gets its own column so open rooms can be listed without parsing every game.
+      this.db.exec(`
+        ALTER TABLE games ADD COLUMN phase TEXT NOT NULL DEFAULT '';
+        UPDATE games SET phase = COALESCE(json_extract(state, '$.phase'), '');
+        CREATE INDEX games_phase ON games(phase);
+      `);
+    }
+    if (current < 4) {
+      this.db.exec(`
+        CREATE TABLE game_events (
+          game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+          seq INTEGER NOT NULL,
+          at INTEGER NOT NULL,
+          type TEXT NOT NULL,
+          data TEXT NOT NULL,
+          PRIMARY KEY (game_id, seq)
+        );
+      `);
+    }
+    this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  }
+
+  async get(id: string): Promise<GameState | undefined> {
+    const row = this.db.prepare('SELECT state FROM games WHERE id = ?').get(id) as { state: string } | undefined;
+    return row ? (JSON.parse(row.state) as GameState) : undefined;
+  }
+
+  async save(state: GameState, joiningPlayerId?: string, events: EventRecord[] = []): Promise<void> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO games (id, state, updated_at, finished, phase) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, finished = excluded.finished, phase = excluded.phase`,
+        )
+        .run(state.id, JSON.stringify(state), new Date().toISOString(), state.phase === 'finished' ? 1 : 0, state.phase);
+      if (joiningPlayerId) {
+        this.db.prepare('INSERT OR IGNORE INTO game_players (game_id, player_id) VALUES (?, ?)' /* rejoining after leaving the lobby */).run(state.id, joiningPlayerId);
+      }
+      if (events.length > 0) {
+        const insert = this.db.prepare('INSERT INTO game_events (game_id, seq, at, type, data) VALUES (?, ?, ?, ?, ?)');
+        for (const r of events) insert.run(state.id, r.seq, r.at, r.event.type, JSON.stringify(r.event));
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  async registerPlayer({ id, name, token }: RegisteredPlayer & { token: string }): Promise<'ok' | 'name_taken'> {
+    try {
+      this.db
+        .prepare('INSERT INTO players (id, name, name_key, token_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, name, nameKey(name), hashToken(token), new Date().toISOString());
+      return 'ok';
+    } catch (e) {
+      // The UNIQUE constraint on name_key is the source of truth, so two simultaneous registrations cannot both win.
+      if (/UNIQUE constraint failed: players\.name_key/.test((e as Error).message)) return 'name_taken';
+      throw e;
+    }
+  }
+
+  async findPlayerByToken(token: string): Promise<RegisteredPlayer | undefined> {
+    return this.db.prepare('SELECT id, name FROM players WHERE token_hash = ?').get(hashToken(token)) as RegisteredPlayer | undefined;
+  }
+
+  async gameIdsInPhase(phase: GamePhase): Promise<string[]> {
+    // rowid is insertion order, so this is oldest first
+    const rows = this.db.prepare('SELECT id FROM games WHERE phase = ? ORDER BY rowid').all(phase) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
+  async eventsAfter(gameId: string, afterSeq: number, limit: number): Promise<EventRecord[]> {
+    const rows = this.db
+      .prepare('SELECT seq, at, data FROM game_events WHERE game_id = ? AND seq > ? ORDER BY seq LIMIT ?')
+      .all(gameId, afterSeq, limit) as { seq: number; at: number; data: string }[];
+    return rows.map((r) => ({ seq: r.seq, at: r.at, event: JSON.parse(r.data) as GameEvent }));
+  }
+
+  async unfinishedGameIds(playerId: string): Promise<string[]> {
+    const rows = this.db
+      .prepare('SELECT g.id FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.player_id = ? AND g.finished = 0')
+      .all(playerId) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
+  async close(): Promise<void> {
+    this.db.close();
+  }
+}

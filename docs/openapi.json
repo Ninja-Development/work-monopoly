@@ -1,0 +1,3934 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Work Monopoly Engine API",
+    "version": "0.1.0",
+    "description": "A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\nRegister first (`POST /api/v1/register`) to receive a token, then send it as `Authorization: Bearer <token>` on every other request. Errors always have the shape `{ \"error\": { \"code\", \"message\" } }`. Actions on one game are serialised, so concurrent requests never interleave."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Meta",
+      "description": "Health and this document."
+    },
+    {
+      "name": "Events",
+      "description": "What happened in a game, in order. Poll it, long-poll it, or stream it."
+    },
+    {
+      "name": "Rooms",
+      "description": "Finding a game. A room is a lobby that fills up and starts itself."
+    },
+    {
+      "name": "Players",
+      "description": "Registration and identity. Register first: every other endpoint needs the token you receive."
+    },
+    {
+      "name": "Games",
+      "description": "Create, join and inspect games."
+    },
+    {
+      "name": "Actions",
+      "description": "Turn actions. Responses carry the new state, the events produced and every player's available actions."
+    },
+    {
+      "name": "Trades",
+      "description": "Proposals between players, valid at any time during a game."
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check",
+        "tags": [
+          "Meta"
+        ],
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/register": {
+      "post": {
+        "summary": "Register as a player",
+        "description": "The only requirement is a unique name (ignoring case and extra spaces). Returns your player id and the secret token every other endpoint needs. This is the one endpoint that needs no credentials.",
+        "tags": [
+          "Players"
+        ],
+        "operationId": "postRegister",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NAME_TAKEN: someone has already registered that name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "summary": "Who am I, and which game am I in?",
+        "tags": [
+          "Players"
+        ],
+        "operationId": "getMe",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI document",
+        "tags": [
+          "Meta"
+        ],
+        "operationId": "getOpenapijson",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games": {
+      "post": {
+        "summary": "Create a room",
+        "description": "A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules).",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "postGames",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "startingCash": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "freeParkingJackpot": {
+                    "type": "boolean"
+                  },
+                  "auctionsEnabled": {
+                    "type": "boolean"
+                  },
+                  "maxPlayers": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 4
+                  },
+                  "auctionTurnSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  },
+                  "turnSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "debtSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "forfeitAfterTimeouts": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "startCountdownSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}": {
+      "get": {
+        "summary": "Get the full state and every player's available actions",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "getGamesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/players": {
+      "post": {
+        "summary": "Join a game",
+        "description": "Joins as the registered player; the name comes from registration and the body only picks a board piece. Only possible in the lobby. A player can hold one seat per game, and be in only one unfinished game at a time (going bankrupt, or the game finishing, frees them).",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "postGamesIdPlayers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "piece": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "piece"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_IN_GAME: you already hold a seat here, or are still playing in another unfinished game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the rules (GAME_FULL, or INVALID_PHASE once the game has started).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/roll": {
+      "post": {
+        "summary": "Roll the dice",
+        "description": "Moves the token and resolves the landing. In jail this is the roll for doubles.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsRoll",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/buy-property": {
+      "post": {
+        "summary": "Buy the property you landed on",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsBuyproperty",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/decline-property": {
+      "post": {
+        "summary": "Decline to buy",
+        "description": "Starts an auction open to every player, including the decliner (if auctions are enabled).",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsDeclineproperty",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/auction/bid": {
+      "post": {
+        "summary": "Bid in the current auction",
+        "description": "Property auctions, and building auctions when the bank is short of houses or hotels.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsAuctionBid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "amount"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/auction/pass": {
+      "post": {
+        "summary": "Drop out of the current auction",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsAuctionPass",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/pay-jail-fine": {
+      "post": {
+        "summary": "Pay the $50 fine to leave jail",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsPayjailfine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/use-jail-card": {
+      "post": {
+        "summary": "Use a Get Out of Jail Free card",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsUsejailcard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/mortgage": {
+      "post": {
+        "summary": "Mortgage a property",
+        "description": "Open to any player at any time. Buildings in the colour group must be sold first.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsMortgage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spaceIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 39
+                  }
+                },
+                "required": [
+                  "spaceIndex"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/unmortgage": {
+      "post": {
+        "summary": "Lift a mortgage",
+        "description": "Costs the mortgage value plus 10%. Not while the player owes a debt.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsUnmortgage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spaceIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 39
+                  }
+                },
+                "required": [
+                  "spaceIndex"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/build": {
+      "post": {
+        "summary": "Build a house or hotel",
+        "description": "Even building. If the bank is short of that building, starts a building auction instead; the winner gets a credit that builds for free. Not during an auction or while owing a debt.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsBuild",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spaceIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 39
+                  }
+                },
+                "required": [
+                  "spaceIndex"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/sell-building": {
+      "post": {
+        "summary": "Sell a house or hotel back to the bank",
+        "description": "Refunds half the cost, evenly.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsSellbuilding",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spaceIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 39
+                  }
+                },
+                "required": [
+                  "spaceIndex"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/pay-debt": {
+      "post": {
+        "summary": "Pay the debt you owe",
+        "description": "The debtor need not be the turn player. For inherited mortgages, `unmortgage` lifts some outright instead of paying only the 10% interest.",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsPaydebt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "unmortgage": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 39
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/declare-bankruptcy": {
+      "post": {
+        "summary": "Declare bankruptcy",
+        "description": "Only while owing a debt. Assets go to the creditor, or the bank (properties are auctioned).",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsDeclarebankruptcy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/actions/end-turn": {
+      "post": {
+        "summary": "End your turn",
+        "tags": [
+          "Actions"
+        ],
+        "operationId": "postGamesIdActionsEndturn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/events": {
+      "get": {
+        "summary": "The game's event feed (polling or long polling)",
+        "description": "Every event in the game, numbered 1, 2, 3 ... in order, and kept for the life of the game. Ask for `after=<last seq you saw>` to get only what is new. With `waitSeconds` the request waits for the next event if there is none yet, so a client hears about an auction bid or its turn within moments without polling hard. `GET /games/{id}` shows `state.eventSeq`, the number of the latest event, so a client can start from \"now\".",
+        "tags": [
+          "Events"
+        ],
+        "operationId": "getGamesIdEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "waitSeconds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventFeed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/events/stream": {
+      "get": {
+        "summary": "The event feed as a live stream (Server-Sent Events)",
+        "description": "Replays events after `Last-Event-ID` (or `?after=`), then stays open and sends each new event as it happens, with a keep-alive comment every 15 seconds. Needs the `Authorization` header, so use a fetch-based SSE client (the browser `EventSource` cannot set headers).",
+        "tags": [
+          "Events"
+        ],
+        "operationId": "getGamesIdEventsStream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An open text/event-stream. Each event has `id` (its sequence number), `event` (its type) and `data` (the JSON record). Send `Last-Event-ID` to resume.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rooms": {
+      "get": {
+        "summary": "List open rooms",
+        "description": "Rooms still in the lobby with a free seat, fullest first. Join one with POST /games/{id}/players, or let POST /rooms/quick-join pick.",
+        "tags": [
+          "Rooms"
+        ],
+        "operationId": "getRooms",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rooms/quick-join": {
+      "post": {
+        "summary": "Join the fullest open room, or a new one",
+        "description": "Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. Same rules as joining: one unfinished game at a time.",
+        "tags": [
+          "Rooms"
+        ],
+        "operationId": "postRoomsQuickjoin",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "piece": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "piece"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickJoinResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_IN_GAME: you already hold a seat here, or are still playing in another unfinished game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Rejected by the rules (GAME_FULL, or INVALID_PHASE once the game has started).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/leave": {
+      "post": {
+        "summary": "Leave a game: step 1, ask (nothing changes yet)",
+        "description": "Returns an \"are you sure?\" response describing what leaving forfeits, plus a single-use confirmation code. Leaving is allowed at any point, in the lobby or mid-game. Mid-game it is a permanent forfeit: cash and properties go to the bank, and the properties are auctioned so other players can buy them (if you owe a debt, your assets go to that creditor instead).",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "postGamesIdLeave",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveConfirmation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_PHASE: the game is over, or you are already out of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/leave/confirm": {
+      "post": {
+        "summary": "Leave a game: step 2, confirm",
+        "description": "Leaves the game, using the code from the first request. The code is single-use and expires, after which you must ask again.",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "postGamesIdLeaveConfirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmationCode": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "confirmationCode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LEAVE_NOT_CONFIRMED: no live confirmation for this code (ask to leave first, or it expired or was already used).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_PHASE: the game ended or you are already out of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/trades": {
+      "post": {
+        "summary": "Propose a trade",
+        "description": "Allowed at any time during a game. `give` is what the proposer hands over, `receive` what they ask for. `unmortgage` lifts mortgaged properties in `receive` on the spot.",
+        "tags": [
+          "Trades"
+        ],
+        "operationId": "postGamesIdTrades",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "toPlayerId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "give": {
+                    "default": {
+                      "cash": 0,
+                      "properties": [],
+                      "jailCards": []
+                    },
+                    "type": "object",
+                    "properties": {
+                      "cash": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "properties": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 39
+                        }
+                      },
+                      "jailCards": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "chance",
+                            "community_chest"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "receive": {
+                    "default": {
+                      "cash": 0,
+                      "properties": [],
+                      "jailCards": []
+                    },
+                    "type": "object",
+                    "properties": {
+                      "cash": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "properties": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 39
+                        }
+                      },
+                      "jailCards": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "chance",
+                            "community_chest"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "unmortgage": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 39
+                    }
+                  }
+                },
+                "required": [
+                  "toPlayerId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/trades/{tradeId}/accept": {
+      "post": {
+        "summary": "Accept a trade (recipient only)",
+        "description": "`unmortgage` lifts mortgaged properties the recipient receives, paying mortgage value plus 10% instead of the 10% fee.",
+        "tags": [
+          "Trades"
+        ],
+        "operationId": "postGamesIdTradesTradeIdAccept",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tradeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "unmortgage": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 39
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/trades/{tradeId}/reject": {
+      "post": {
+        "summary": "Reject a trade (recipient only)",
+        "tags": [
+          "Trades"
+        ],
+        "operationId": "postGamesIdTradesTradeIdReject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tradeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{id}/trades/{tradeId}/cancel": {
+      "post": {
+        "summary": "Withdraw your own trade proposal",
+        "tags": [
+          "Trades"
+        ],
+        "operationId": "postGamesIdTradesTradeIdCancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tradeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_IN_GAME: you are registered but have not joined this game.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_YOUR_TURN: it is not this player's turn to act (or they owe no debt, or it is not their bid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The action is illegal right now: a rule rejection with a specific code (INVALID_PHASE, INSUFFICIENT_FUNDS, MUST_BUILD_EVENLY, ...).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "playerToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The `playerToken` returned when joining."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Machine-readable. Engine rejections use the listed codes; VALIDATION_ERROR (400) and INTERNAL_ERROR (500) come from the API layer.",
+                "examples": [
+                  "NOT_YOUR_TURN"
+                ],
+                "enum": [
+                  "GAME_NOT_FOUND",
+                  "PLAYER_NOT_FOUND",
+                  "NOT_YOUR_TURN",
+                  "INVALID_PHASE",
+                  "INSUFFICIENT_FUNDS",
+                  "INVALID_BID",
+                  "NOT_OWNER",
+                  "ALREADY_MORTGAGED",
+                  "NOT_MORTGAGED",
+                  "HAS_BUILDINGS",
+                  "NO_BUILDINGS",
+                  "CANNOT_BUILD",
+                  "NO_BUILDINGS_AVAILABLE",
+                  "MUST_BUILD_EVENLY",
+                  "MUST_SELL_EVENLY",
+                  "GAME_FULL",
+                  "NOT_ENOUGH_PLAYERS",
+                  "INVALID_TRADE",
+                  "TRADE_NOT_FOUND",
+                  "NOT_REGISTERED",
+                  "NAME_TAKEN",
+                  "ALREADY_IN_GAME",
+                  "NOT_IN_GAME",
+                  "LEAVE_NOT_CONFIRMED",
+                  "NOT_IMPLEMENTED",
+                  "VALIDATION_ERROR",
+                  "INTERNAL_ERROR"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Human-readable explanation."
+              }
+            }
+          }
+        }
+      },
+      "Player": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "token",
+          "cash",
+          "position",
+          "inJail",
+          "jailTurns",
+          "getOutOfJailCards",
+          "buildingCredits",
+          "bankrupt",
+          "left",
+          "missedTurns"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "The piece the player chose (for example \"dog\")."
+          },
+          "cash": {
+            "type": "integer",
+            "description": "Whole dollars."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39
+          },
+          "inJail": {
+            "type": "boolean"
+          },
+          "jailTurns": {
+            "type": "integer"
+          },
+          "getOutOfJailCards": {
+            "type": "integer"
+          },
+          "buildingCredits": {
+            "type": "object",
+            "required": [
+              "houses",
+              "hotels"
+            ],
+            "properties": {
+              "houses": {
+                "type": "integer"
+              },
+              "hotels": {
+                "type": "integer"
+              }
+            },
+            "description": "Buildings won in a shortage auction and not yet placed. `build` spends a credit instead of cash."
+          },
+          "bankrupt": {
+            "type": "boolean",
+            "description": "Out of the game (true as well if the player left)."
+          },
+          "missedTurns": {
+            "type": "integer",
+            "description": "Timeouts in a row (see the `forfeitAfterTimeouts` option). Reset when the player acts."
+          },
+          "left": {
+            "type": "boolean",
+            "description": "The player left the game (a forfeit) rather than going bankrupt."
+          }
+        }
+      },
+      "EventRecord": {
+        "type": "object",
+        "required": [
+          "seq",
+          "at",
+          "event"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "description": "Counts 1, 2, 3 ... within the game; never repeats."
+          },
+          "at": {
+            "type": "integer",
+            "description": "When it happened (epoch milliseconds)."
+          },
+          "event": {
+            "$ref": "#/components/schemas/Event"
+          }
+        }
+      },
+      "EventFeed": {
+        "type": "object",
+        "required": [
+          "events",
+          "lastSeq"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventRecord"
+            }
+          },
+          "lastSeq": {
+            "type": "integer",
+            "description": "Pass as `after` on the next request. Equals the last event returned, or the latest sequence number if there were none."
+          }
+        }
+      },
+      "Property": {
+        "type": "object",
+        "required": [
+          "spaceIndex",
+          "ownerId",
+          "mortgaged",
+          "buildings"
+        ],
+        "properties": {
+          "spaceIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 39
+          },
+          "ownerId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mortgaged": {
+            "type": "boolean"
+          },
+          "buildings": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "0-4 houses, 5 = hotel."
+          }
+        }
+      },
+      "TradeAssets": {
+        "type": "object",
+        "required": [
+          "cash",
+          "properties",
+          "jailCards"
+        ],
+        "properties": {
+          "cash": {
+            "type": "integer"
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "jailCards": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "chance",
+                "community_chest"
+              ]
+            }
+          }
+        }
+      },
+      "Trade": {
+        "type": "object",
+        "required": [
+          "id",
+          "fromId",
+          "toId",
+          "give",
+          "receive",
+          "unmortgage"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fromId": {
+            "type": "string"
+          },
+          "toId": {
+            "type": "string"
+          },
+          "give": {
+            "$ref": "#/components/schemas/TradeAssets",
+            "description": "What the proposer hands over."
+          },
+          "receive": {
+            "$ref": "#/components/schemas/TradeAssets",
+            "description": "What the proposer asks for."
+          },
+          "unmortgage": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Mortgaged properties in `receive` the proposer lifts on receipt."
+          }
+        }
+      },
+      "Debt": {
+        "type": "object",
+        "required": [
+          "debtorId",
+          "creditorId",
+          "amount",
+          "reason",
+          "payees",
+          "kind",
+          "spaceIndex",
+          "inherited"
+        ],
+        "properties": {
+          "debtorId": {
+            "type": "string"
+          },
+          "creditorId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = the bank."
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "payees": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the amount is split between several players."
+          },
+          "kind": {
+            "enum": [
+              "rent",
+              "tax",
+              "jail_fine",
+              "card",
+              "collect_each",
+              "inherited_mortgages",
+              "other"
+            ]
+          },
+          "spaceIndex": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherited": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Auction": {
+        "type": "object",
+        "required": [
+          "kind",
+          "spaceIndex",
+          "bidderOrder",
+          "passed",
+          "currentBidderId",
+          "turnEndsAt",
+          "highBid",
+          "highBidderId"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "property",
+              "house",
+              "hotel"
+            ]
+          },
+          "spaceIndex": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resumePhase": {
+            "oneOf": [
+              {
+                "enum": [
+                  "lobby",
+                  "awaiting_roll",
+                  "awaiting_buy_decision",
+                  "auction",
+                  "resolving_debt",
+                  "awaiting_end_turn",
+                  "finished"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turnEndsAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the current bidder is passed automatically (epoch milliseconds). null = no limit."
+          },
+          "bidderOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "passed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currentBidderId": {
+            "type": "string"
+          },
+          "highBid": {
+            "type": "integer",
+            "description": "0 when nobody has bid."
+          },
+          "highBidderId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GameState": {
+        "type": "object",
+        "description": "The full public game state. Card deck order is hidden: only each deck's size and Get Out of Jail Free holder are shown.",
+        "required": [
+          "id",
+          "phase",
+          "options",
+          "players",
+          "currentPlayerIndex",
+          "properties",
+          "bank",
+          "debts",
+          "trades",
+          "decks"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "lobby",
+              "awaiting_roll",
+              "awaiting_buy_decision",
+              "auction",
+              "resolving_debt",
+              "awaiting_end_turn",
+              "finished"
+            ]
+          },
+          "options": {
+            "type": "object",
+            "required": [
+              "startingCash",
+              "freeParkingJackpot",
+              "auctionsEnabled",
+              "maxPlayers",
+              "startCountdownSeconds",
+              "autoStart",
+              "auctionTurnSeconds",
+              "turnSeconds",
+              "debtSeconds",
+              "forfeitAfterTimeouts"
+            ],
+            "properties": {
+              "auctionTurnSeconds": {
+                "type": "integer",
+                "description": "How long a bidder has to bid or pass before being passed automatically. 0 = no limit."
+              },
+              "turnSeconds": {
+                "type": "integer",
+                "description": "How long the player on the move has to roll, decide on a purchase or end their turn before the engine does it for them (roll, decline the purchase, end the turn). 0 = no limit."
+              },
+              "forfeitAfterTimeouts": {
+                "type": "integer",
+                "description": "A player the engine has had to act for (a turn or auction timeout) this many times in a row is removed as if they had left: assets to the bank, properties auctioned. Acting themselves resets the count. 0 = never."
+              },
+              "debtSeconds": {
+                "type": "integer",
+                "description": "How long a player in debt has to settle it before they are declared bankrupt. 0 = no limit."
+              },
+              "startingCash": {
+                "type": "integer"
+              },
+              "freeParkingJackpot": {
+                "type": "boolean"
+              },
+              "auctionsEnabled": {
+                "type": "boolean"
+              },
+              "maxPlayers": {
+                "type": "integer",
+                "description": "Seats in the room (2 to 4 over the API)."
+              },
+              "startCountdownSeconds": {
+                "type": "integer",
+                "description": "Wait after a player joins before the room starts."
+              },
+              "autoStart": {
+                "type": "boolean",
+                "description": "Rooms start themselves."
+              }
+            }
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Player"
+            }
+          },
+          "currentPlayerIndex": {
+            "type": "integer",
+            "description": "Index into `players` of the player whose turn it is."
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Property"
+            }
+          },
+          "bank": {
+            "type": "object",
+            "required": [
+              "houses",
+              "hotels"
+            ],
+            "properties": {
+              "houses": {
+                "type": "integer"
+              },
+              "hotels": {
+                "type": "integer"
+              }
+            }
+          },
+          "consecutiveDoubles": {
+            "type": "integer"
+          },
+          "winnerId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastRoll": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extraRoll": {
+            "type": "boolean"
+          },
+          "debts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Debt"
+            },
+            "description": "Outstanding debts; the phase is `resolving_debt` while any exist. Each debtor acts on their own."
+          },
+          "freeParkingPot": {
+            "type": "integer"
+          },
+          "auction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Auction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pendingAuctions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "decks": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "cardsInDrawPile",
+                "jailCardHolder"
+              ],
+              "properties": {
+                "cardsInDrawPile": {
+                  "type": "integer"
+                },
+                "jailCardHolder": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "eventSeq": {
+            "type": "integer",
+            "description": "The sequence number of the latest event in this game's feed. Start reading the feed after this to see only what happens next."
+          },
+          "turnClock": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "playerId",
+                  "phase",
+                  "endsAt"
+                ],
+                "properties": {
+                  "playerId": {
+                    "type": "string"
+                  },
+                  "phase": {
+                    "enum": [
+                      "lobby",
+                      "awaiting_roll",
+                      "awaiting_buy_decision",
+                      "auction",
+                      "resolving_debt",
+                      "awaiting_end_turn",
+                      "finished"
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the game is waiting on (the player to roll, decide on a purchase or end their turn, or a player in debt) and when the engine acts for them (epoch milliseconds). null when no limit applies, including during auctions, which have their own `auction.turnEndsAt`."
+          },
+          "startsAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While in the lobby with at least 2 players: when the game starts (epoch milliseconds) unless another player joins first. null while waiting for a second player."
+          },
+          "trades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trade"
+            }
+          },
+          "nextTradeId": {
+            "type": "integer"
+          }
+        }
+      },
+      "GameView": {
+        "type": "object",
+        "required": [
+          "state",
+          "availableActions",
+          "actionTargets"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/GameState"
+          },
+          "availableActions": {
+            "type": "object",
+            "description": "Per player id: the actions that player may legally take right now.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "start_game",
+                  "roll_dice",
+                  "buy_property",
+                  "decline_property",
+                  "mortgage_property",
+                  "unmortgage_property",
+                  "build",
+                  "sell_building",
+                  "auction_bid",
+                  "auction_pass",
+                  "pay_jail_fine",
+                  "use_jail_card",
+                  "propose_trade",
+                  "accept_trade",
+                  "reject_trade",
+                  "cancel_trade",
+                  "pay_debt",
+                  "declare_bankruptcy",
+                  "end_turn",
+                  "leave_game"
+                ]
+              }
+            }
+          },
+          "actionTargets": {
+            "type": "object",
+            "description": "Per player id: for mortgage_property, unmortgage_property, build and sell_building, the space indices each can be applied to.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "description": "Something that happened while applying an action, in order, so clients can animate and log without diffing state. Each type carries its own fields (see GameEvent in src/engine/types.ts).",
+        "additionalProperties": true,
+        "properties": {
+          "type": {
+            "type": "string",
+            "examples": [
+              "dice_rolled",
+              "player_moved",
+              "rent_paid",
+              "property_bought"
+            ]
+          }
+        }
+      },
+      "ActionResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GameView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Registration": {
+        "type": "object",
+        "required": [
+          "playerId",
+          "name",
+          "token"
+        ],
+        "properties": {
+          "playerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your public identity (a GUID). It is the same in every game and appears in game state."
+          },
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your secret credential (a GUID). Shown once and stored only as a hash: keep it. Send as `Authorization: Bearer <token>` on every other request."
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "playerId",
+          "name",
+          "activeGameId"
+        ],
+        "properties": {
+          "playerId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "activeGameId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unfinished game you are still playing in, or null if you are free to join one."
+          }
+        }
+      },
+      "LeaveConfirmation": {
+        "type": "object",
+        "description": "The \"are you sure?\" answer to a first request to leave. Nothing has changed yet: send the code to POST /games/{id}/leave/confirm to actually leave.",
+        "required": [
+          "confirmationRequired",
+          "confirmationCode",
+          "expiresInSeconds",
+          "message",
+          "inLobby",
+          "forfeits",
+          "assetsGoTo",
+          "confirmWith"
+        ],
+        "properties": {
+          "confirmationRequired": {
+            "const": true
+          },
+          "confirmationCode": {
+            "type": "string",
+            "description": "Single-use. Valid for `expiresInSeconds`, and replaced if you ask to leave again."
+          },
+          "expiresInSeconds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable warning to show the player."
+          },
+          "inLobby": {
+            "type": "boolean",
+            "description": "In a lobby leaving costs nothing; once the game has started it is a permanent forfeit."
+          },
+          "forfeits": {
+            "type": "object",
+            "required": [
+              "cash",
+              "properties",
+              "buildings",
+              "getOutOfJailCards"
+            ],
+            "properties": {
+              "cash": {
+                "type": "integer"
+              },
+              "properties": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "buildings": {
+                "type": "integer"
+              },
+              "getOutOfJailCards": {
+                "type": "integer"
+              }
+            }
+          },
+          "assetsGoTo": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = the bank (properties are auctioned). A player id if you owe that player money: you cannot leave to dodge a debt."
+          },
+          "confirmWith": {
+            "type": "string"
+          }
+        }
+      },
+      "Room": {
+        "type": "object",
+        "required": [
+          "id",
+          "players",
+          "playerCount",
+          "minPlayers",
+          "maxPlayers",
+          "startsAt",
+          "secondsUntilStart",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The game id: join with POST /games/{id}/players."
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "playerCount": {
+            "type": "integer"
+          },
+          "minPlayers": {
+            "type": "integer"
+          },
+          "maxPlayers": {
+            "type": "integer"
+          },
+          "startsAt": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secondsUntilStart": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "waiting_for_players",
+              "starting"
+            ],
+            "description": "\"starting\" means a countdown is running; another joiner restarts it."
+          }
+        }
+      },
+      "RoomList": {
+        "type": "object",
+        "required": [
+          "rooms"
+        ],
+        "properties": {
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Room"
+            }
+          }
+        }
+      },
+      "QuickJoinResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JoinResult"
+          },
+          {
+            "type": "object",
+            "required": [
+              "roomCreated"
+            ],
+            "properties": {
+              "roomCreated": {
+                "type": "boolean",
+                "description": "True if no room was open and a new one was made for you."
+              }
+            }
+          }
+        ]
+      },
+      "JoinResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GameView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "playerId",
+              "events"
+            ],
+            "properties": {
+              "playerId": {
+                "type": "string",
+                "description": "Your player id in this game (the same as your registered id)."
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Event"
+                },
+                "description": "Includes `game_started` if your joining filled the room and started the game."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
