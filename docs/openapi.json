@@ -1875,7 +1875,7 @@
     "/api/v1/games/{id}/events": {
       "get": {
         "summary": "The game's event feed (polling or long polling)",
-        "description": "Every event in the game, numbered 1, 2, 3 ... in order, and kept for the life of the game. Ask for `after=<last seq you saw>` to get only what is new. With `waitSeconds` the request waits for the next event if there is none yet, so a client hears about an auction bid or its turn within moments without polling hard. `GET /games/{id}` shows `state.eventSeq`, the number of the latest event, so a client can start from \"now\".",
+        "description": "Every event in the game, numbered 1, 2, 3 ... in order, and kept while the game is live and for a week after it finishes (the server may delete a finished game's history after that; the list is then empty, and `lastSeq` still says where the feed ended). Ask for `after=<last seq you saw>` to get only what is new. With `waitSeconds` the request waits for the next event if there is none yet, so a client hears about an auction bid or its turn within moments without polling hard. `GET /games/{id}` shows `state.eventSeq`, the number of the latest event, so a client can start from \"now\".",
         "tags": [
           "Events"
         ],

@@ -1,6 +1,7 @@
 import { buildApp } from '../../src/api/server.js';
 import { seededRandom, type RandomSource } from '../../src/engine/index.js';
 import { InMemoryGameRepository, type GameRepository } from '../../src/store/gameRepository.js';
+import type { RetentionPolicy } from '../../src/store/retention.js';
 
 type App = ReturnType<typeof buildApp>;
 let counter = 0;
@@ -48,13 +49,20 @@ export async function viewGame(app: App, gameId: string, who: Registered) {
 }
 
 /** An app whose clock and timers the test controls. */
-export function world(repo: GameRepository = new InMemoryGameRepository(), startAt = 1_000_000, random: RandomSource = seededRandom(2)) {
+export function world(
+  repoOrMake: GameRepository | ((now: () => number) => GameRepository) = new InMemoryGameRepository(),
+  startAt = 1_000_000,
+  random: RandomSource = seededRandom(2),
+  retention?: RetentionPolicy,
+) {
   let clock = startAt;
+  const repo = typeof repoOrMake === 'function' ? repoOrMake(() => clock) : repoOrMake;
   const timers: { fn: () => void; at: number; cancelled: boolean }[] = [];
   const app = buildApp({
     repo,
     random,
     now: () => clock,
+    retention,
     schedule: (fn, ms) => {
       const t = { fn, at: clock + ms, cancelled: false };
       timers.push(t);

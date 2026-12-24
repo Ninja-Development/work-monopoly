@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
 import { hashToken, nameKey, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
+import type { RetentionPolicy, SweepResult } from './retention.js';
 
 const SCHEMA_VERSION = 4;
 
@@ -15,7 +16,8 @@ export class SqliteGameRepository implements GameRepository {
   private db: DatabaseSync;
 
   /** `path` is a file path, or ':memory:' for a private in-memory database. */
-  constructor(path: string) {
+  /** `clock` says what time it is (for when a game last changed); tests inject one. */
+  constructor(path: string, private clock: () => number = Date.now) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     try {
@@ -98,7 +100,7 @@ export class SqliteGameRepository implements GameRepository {
           `INSERT INTO games (id, state, updated_at, finished, phase) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at, finished = excluded.finished, phase = excluded.phase`,
         )
-        .run(state.id, JSON.stringify(state), new Date().toISOString(), state.phase === 'finished' ? 1 : 0, state.phase);
+        .run(state.id, JSON.stringify(state), new Date(this.clock()).toISOString(), state.phase === 'finished' ? 1 : 0, state.phase);
       if (joiningPlayerId) {
         this.db.prepare('INSERT OR IGNORE INTO game_players (game_id, player_id) VALUES (?, ?)' /* rejoining after leaving the lobby */).run(state.id, joiningPlayerId);
       }
@@ -148,6 +150,32 @@ export class SqliteGameRepository implements GameRepository {
       .prepare('SELECT g.id FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.player_id = ? AND g.finished = 0')
       .all(playerId) as { id: string }[];
     return rows.map((r) => r.id);
+  }
+
+  async sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult> {
+    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [] };
+    // updated_at is an ISO timestamp, which sorts the same as time does.
+    const before = (ms: number) => new Date(nowMs - ms).toISOString();
+    const ids = (where: string, cutoff: string) => (this.db.prepare(`SELECT id FROM games WHERE ${where} AND updated_at <= ?`).all(cutoff) as { id: string }[]).map((r) => r.id);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (policy.finishedGameMs > 0) result.finished = ids('finished = 1', before(policy.finishedGameMs));
+      if (policy.idleLobbyMs > 0) result.lobbies = ids("phase = 'lobby'", before(policy.idleLobbyMs));
+      if (policy.idleGameMs > 0) result.idle = ids("finished = 0 AND phase <> 'lobby'", before(policy.idleGameMs));
+      const del = this.db.prepare('DELETE FROM games WHERE id = ?'); // cascades to the game's events and seats
+      for (const id of [...result.finished, ...result.lobbies, ...result.idle]) del.run(id);
+      if (policy.finishedEventsMs > 0) {
+        const r = this.db
+          .prepare('DELETE FROM game_events WHERE game_id IN (SELECT id FROM games WHERE finished = 1 AND updated_at <= ?)')
+          .run(before(policy.finishedEventsMs));
+        result.eventsPruned = Number(r.changes);
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+    return result;
   }
 
   async close(): Promise<void> {

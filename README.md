@@ -49,9 +49,19 @@ npm run build && npm start
 8. API reference: the OpenAPI 3.1 spec is served at `GET /api/v1/openapi.json` and committed as [docs/openapi.json](docs/openapi.json). Request bodies are generated from the same Zod schemas the handlers use. After changing a route or schema, run `npm run openapi`; a test fails if the committed file or the route list is out of date.
 
 ## Persistence
-Games, registered players and rosters are stored in SQLite using Node's built-in `node:sqlite` (Node 22+, no native dependency; Node prints an "experimental" warning at startup). Each game is one JSON document, saved after every action, so a restart loses nothing and players keep their tokens. Waiting rooms' countdowns and running auctions' bidder deadlines are re-armed on startup, and anything whose deadline passed while the server was down is applied as soon as it is back. The event log is stored too (game events are never deleted, so it grows with play).
+Games, registered players and rosters are stored in SQLite using Node's built-in `node:sqlite` (Node 22+, no native dependency; Node prints an "experimental" warning at startup). Each game is one JSON document, saved after every action, so a restart loses nothing and players keep their tokens. Waiting rooms' countdowns and running auctions' bidder deadlines are re-armed on startup, and anything whose deadline passed while the server was down is applied as soon as it is back. The event log is stored too. Old data is cleaned up automatically (see below), so the database does not grow for ever.
 - `DATABASE_PATH` sets the file (default `data/monopoly.db`, created on first run, git-ignored).
 - `STORAGE=memory` runs without a database, for throwaway servers.
+- **Cleanup.** On startup and then every hour the server deletes what nobody is using. Each rule is set by an environment variable (whole numbers; `0` turns that rule off):
+
+  | Variable | Default | What it deletes |
+  |---|---|---|
+  | `RETAIN_FINISHED_EVENTS_DAYS` | 7 | the event feed of a finished game, this long after it finished (the game itself stays, so its result can still be read) |
+  | `RETAIN_FINISHED_GAMES_DAYS` | 30 | a finished game completely |
+  | `ABANDON_IDLE_LOBBY_HOURS` | 24 | a room that has not changed in this long, freeing any player seated in it |
+  | `ABANDON_IDLE_GAME_DAYS` | 7 | a started game nobody has acted in (only reachable with the turn clocks switched off) |
+
+  "Changed" means any action, join, leave or timer. Once a game's events are trimmed, `GET /games/:id/events` returns an empty list for it, but `lastSeq` and `state.eventSeq` still say where its feed ended. Registered players are never deleted. Registration is not affected. Invalid values stop the server from starting.
 - Tokens are stored as SHA-256 hashes. Names are unique through a database constraint (so simultaneous registrations cannot both win), and a player joining is saved together with their seat in one transaction.
 - Upgrading from the first persistence version (schema v1) keeps old games, but their seats have no registered owner, so they cannot be continued.
 - The database schema is versioned (`PRAGMA user_version`); a file written by a newer server is refused.

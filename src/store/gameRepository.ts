@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
+import type { RetentionPolicy, SweepResult } from './retention.js';
 
 /** One entry of a game's event feed. `seq` counts 1, 2, 3 ... within the game and never repeats. */
 export interface EventRecord {
@@ -37,6 +38,11 @@ export interface GameRepository {
   unfinishedGameIds(playerId: string): Promise<string[]>;
   /** Ids of games currently in the given phase (open rooms, running auctions), oldest first. */
   gameIdsInPhase(phase: GamePhase): Promise<string[]>;
+  /**
+   * Deletes what the policy says is no longer wanted, judged by when each game last changed. Deleting
+   * a game removes its events and seats too, so its players are free to join another game.
+   */
+  sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult>;
   close?(): Promise<void>;
 }
 
@@ -53,6 +59,10 @@ export class InMemoryGameRepository implements GameRepository {
   private names = new Set<string>(); // name keys
   private members = new Map<string, Set<string>>(); // player id -> game ids
   private events = new Map<string, EventRecord[]>(); // game id -> its feed
+  private touched = new Map<string, number>(); // game id -> when it last changed
+
+  /** `clock` says what time it is; tests inject one. */
+  constructor(private clock: () => number = Date.now) {}
 
   async get(id: string) {
     return this.games.get(id);
@@ -60,6 +70,7 @@ export class InMemoryGameRepository implements GameRepository {
 
   async save(state: GameState, joiningPlayerId?: string, events: EventRecord[] = []) {
     this.games.set(state.id, state);
+    this.touched.set(state.id, this.clock());
     if (events.length > 0) this.events.set(state.id, [...(this.events.get(state.id) ?? []), ...events]);
     if (joiningPlayerId) {
       const set = this.members.get(joiningPlayerId) ?? new Set<string>();
@@ -92,5 +103,27 @@ export class InMemoryGameRepository implements GameRepository {
 
   async unfinishedGameIds(playerId: string) {
     return [...(this.members.get(playerId) ?? [])].filter((g) => this.games.get(g)?.phase !== 'finished');
+  }
+
+  async sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult> {
+    const result: SweepResult = { eventsPruned: 0, finished: [], lobbies: [], idle: [] };
+    const older = (id: string, ms: number) => ms > 0 && nowMs - (this.touched.get(id) ?? nowMs) >= ms;
+    for (const game of [...this.games.values()]) {
+      const bucket = game.phase === 'finished' && older(game.id, policy.finishedGameMs) ? result.finished
+        : game.phase === 'lobby' && older(game.id, policy.idleLobbyMs) ? result.lobbies
+        : game.phase !== 'finished' && game.phase !== 'lobby' && older(game.id, policy.idleGameMs) ? result.idle
+        : null;
+      if (bucket) {
+        bucket.push(game.id);
+        this.games.delete(game.id);
+        this.events.delete(game.id);
+        this.touched.delete(game.id);
+        for (const set of this.members.values()) set.delete(game.id);
+      } else if (game.phase === 'finished' && older(game.id, policy.finishedEventsMs)) {
+        result.eventsPruned += this.events.get(game.id)?.length ?? 0;
+        this.events.delete(game.id);
+      }
+    }
+    return result;
   }
 }

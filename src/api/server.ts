@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { systemRandom, type RandomSource } from '../engine/index.js';
 import { InMemoryGameRepository, type GameRepository } from '../store/gameRepository.js';
 import { GameService, type Scheduler } from '../store/gameService.js';
+import type { RetentionPolicy } from '../store/retention.js';
 import { buildOpenApiDocument } from './openapi.js';
 import { registerErrorHandler } from './errors.js';
 import { registerGameRoutes } from './routes/games.js';
@@ -14,13 +15,18 @@ export interface AppDeps {
   now?: () => number;
   /** Runs room countdown timers; tests inject one to control time. */
   schedule?: Scheduler;
+  /** Delete old games and events by this policy (on startup, then hourly). Omit to keep everything. */
+  retention?: RetentionPolicy;
 }
 
 export function buildApp(deps: AppDeps = {}) {
   const app = Fastify({ logger: deps.logger ?? false });
-  const svc = new GameService(deps.repo ?? new InMemoryGameRepository(), deps.random ?? systemRandom, deps.now, deps.schedule);
+  const svc = new GameService(deps.repo ?? new InMemoryGameRepository(), deps.random ?? systemRandom, deps.now, deps.schedule, deps.retention ?? null, (r) =>
+    app.log.info({ eventsPruned: r.eventsPruned, finishedGames: r.finished.length, idleLobbies: r.lobbies.length, idleGames: r.idle.length }, 'retention sweep'),
+  );
   // Re-arm the countdown of every waiting room, so a restart cannot strand one.
   app.addHook('onReady', async () => svc.recover());
+  app.addHook('onClose', async () => svc.stop());
   if (deps.repo?.close) app.addHook('onClose', async () => deps.repo!.close!());
   registerErrorHandler(app);
   app.get('/health', async () => ({ status: 'ok' }));

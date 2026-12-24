@@ -30,6 +30,7 @@ import {
   type RandomSource,
 } from '../engine/index.js';
 import type { EventRecord, GameRepository, RegisteredPlayer } from './gameRepository.js';
+import { SWEEP_INTERVAL_MS, type RetentionPolicy, type SweepResult } from './retention.js';
 
 /** How long a leave confirmation code stays valid. */
 export const LEAVE_CONFIRMATION_SECONDS = 60;
@@ -90,7 +91,12 @@ export class GameService {
     private random: RandomSource = systemRandom,
     private now: () => number = Date.now,
     private schedule: Scheduler = timerScheduler,
+    /** What to delete and when. null = keep everything (tests, throwaway servers). */
+    private retention: RetentionPolicy | null = null,
+    private onSweep: (result: SweepResult) => void = () => undefined,
   ) {}
+
+  private cancelSweep: (() => void) | null = null;
 
   /** One pending timer per game: a room's start, an auction bidder's deadline, or the player the game is waiting on. */
   private timers = new Map<string, () => void>();
@@ -284,6 +290,40 @@ export class GameService {
   }
 
   /** Re-arms every waiting room, running auction and turn clock. Call once at startup, so a restart cannot strand one. */
+  /**
+   * Deletes old games and events by the retention policy, then drops the timers of any game that
+   * went (an idle game's timers are normally long gone, but a deleted one must not fire).
+   */
+  async sweep(): Promise<SweepResult> {
+    const result = await this.repo.sweep(this.retention!, this.now());
+    for (const id of [...result.finished, ...result.lobbies, ...result.idle]) {
+      this.disarm(id);
+      this.listeners.delete(id);
+    }
+    if (result.eventsPruned + result.finished.length + result.lobbies.length + result.idle.length > 0) this.onSweep(result);
+    return result;
+  }
+
+  /** Sweeps now and then every hour. A failed sweep is tried again next time, never fatal. */
+  private startSweeping() {
+    if (!this.retention) return;
+    const run = async () => {
+      try {
+        await this.sweep();
+      } catch {
+        // the next sweep tries again
+      }
+      this.cancelSweep = this.schedule(() => void run(), SWEEP_INTERVAL_MS);
+    };
+    void run();
+  }
+
+  /** Stops the periodic sweep (on shutdown). */
+  stop() {
+    this.cancelSweep?.();
+    this.cancelSweep = null;
+  }
+
   async recover(): Promise<void> {
     for (const phase of ['lobby', 'auction', 'awaiting_roll', 'awaiting_buy_decision', 'awaiting_end_turn', 'resolving_debt'] as const) {
       for (const id of await this.repo.gameIdsInPhase(phase)) {
@@ -293,6 +333,7 @@ export class GameService {
         else this.arm(game);
       }
     }
+    this.startSweeping();
   }
 
   /** Applies the room rules after the roster changed: sets or clears the countdown, or starts the game now. */
