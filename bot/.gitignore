@@ -1,0 +1,3 @@
+node_modules
+# The bot's saved login. It holds a secret token, so it must never be committed.
+.bot-state*.json

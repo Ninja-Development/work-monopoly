@@ -1,0 +1,22 @@
+{
+  "name": "work-monopoly-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A bot that plays Work Monopoly through the engine's HTTP API. It imports nothing from the engine.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
