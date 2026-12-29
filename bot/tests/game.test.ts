@@ -73,7 +73,8 @@ describe('bots against the real engine', () => {
   });
 
   it('sees the game end under it, and reports its own place', { timeout: 60_000 }, async () => {
-    const { clients, ids, gameId } = await seat(2);
+    // No roll-off: this test needs the bot (the first to join) to take the first turn.
+    const { clients, ids, gameId } = await seat(2, { rollOffForFirstTurn: false });
     // The bot goes first. Once it has ended its turn it is idle, waiting; only then does the other player
     // walk away, which leaves the bot as the only one standing and ends the game under it.
     let leaving: Promise<unknown> | null = null;

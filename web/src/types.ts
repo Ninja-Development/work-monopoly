@@ -93,6 +93,15 @@ export interface GameState {
   eventSeq: number;
 }
 
+/** A game being played, as the list of live games shows it. */
+export interface GameSummary {
+  id: string;
+  phase: GamePhase;
+  currentPlayerId: string;
+  eventSeq: number;
+  players: { id: string; name: string; token: string; cash: number; bankrupt: boolean; left: boolean }[];
+}
+
 export interface GameView {
   state: GameState;
 }

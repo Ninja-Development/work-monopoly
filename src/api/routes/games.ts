@@ -57,6 +57,8 @@ function registerSecuredRoutes(app: FastifyInstance, svc: GameService) {
     return reply.status(201).send(await svc.create(createBody.parse(req.body)));
   });
 
+  app.get('/api/v1/games', async () => svc.liveGames());
+
   app.get('/api/v1/games/:id', async (req) => svc.get(idParams.parse(req.params).id));
 
   // Leaving takes two requests: the first only describes the cost and returns a code, the second (with that code) leaves.

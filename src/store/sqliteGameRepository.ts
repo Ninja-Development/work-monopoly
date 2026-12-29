@@ -198,6 +198,11 @@ export class SqliteGameRepository implements GameRepository {
     return rows.map((r) => r.id);
   }
 
+  async gameIdsInProgress(): Promise<string[]> {
+    const rows = this.db.prepare("SELECT id FROM games WHERE phase NOT IN ('lobby', 'finished') ORDER BY rowid").all() as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   async eventsAfter(gameId: string, afterSeq: number, limit: number): Promise<EventRecord[]> {
     const rows = this.db
       .prepare('SELECT seq, at, data FROM game_events WHERE game_id = ? AND seq > ? ORDER BY seq LIMIT ?')

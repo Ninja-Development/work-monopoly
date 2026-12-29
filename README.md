@@ -23,6 +23,7 @@ npm run build && npm start
 ## Usage
 0. **Register first.** `POST /api/v1/register` `{name}` → `{playerId, name, token, tokenExpiresAt}`. The only requirement is a unique name (ignoring case and spacing). `playerId` is your public GUID identity (the same in every game); `token` is your secret GUID, shown once. Every other endpoint (except `/health` and the OpenAPI document) needs `Authorization: Bearer <token>`; without it you get 401 `NOT_REGISTERED`. `GET /api/v1/me` shows who you are, when your token lapses and which game you are in. `GET /api/v1/leaderboard` ranks everyone by points (see Leaderboard below). See Security below for token expiry, token replacement (`POST /api/v1/me/token`) and rate limits.
 1. **Rooms.** A game is a room that fills up and starts itself: 2 to 4 players. Alone, it waits. When a second player joins it starts after 30 seconds; each further player who joins restarts that 30 seconds; the 4th player starts it immediately. `state.startsAt` (epoch ms) tells clients when. There is no manual start. Find or make one:
+   - `GET /api/v1/games` lists games being played (started, not finished), oldest first: players, whose turn, phase. It is how a client finds a game to watch
    - `GET /api/v1/rooms` lists open rooms (not empty, full or started), fullest first
    - `POST /api/v1/rooms/quick-join` `{piece}` joins the fullest open room, or creates one if none is open
    - `POST /api/v1/games` creates a room (optional `maxPlayers` 2-4, `startCountdownSeconds` 0-600, plus house rules); join it with the call below

@@ -120,6 +120,10 @@ export function decide(view: GameView, myId: string): Move | null {
         return can.has('roll_dice') ? { type: 'roll' } : null;
 
       case 'awaiting_end_turn': {
+        // Only the player whose turn it is has anything to do here. The engine lets everyone trade, mortgage and build at
+        // any time, so without this every bot would propose at once: two bots that each hold one street of a group buy
+        // the other's at the same moment, both accept, and they have swapped places for ever.
+        if (!can.has('end_turn')) return null;
         // Trade first: finishing a colour group is what makes building possible. One offer at a time.
         if (can.has('propose_trade') && !state.trades.some((t) => t.fromId === myId)) {
           const offer = findOffer(state, myId);

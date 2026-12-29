@@ -285,6 +285,27 @@ const components: Record<string, Json> = {
       status: { enum: ['waiting_for_players', 'starting'], description: '"starting" means a countdown is running; another joiner restarts it.' },
     },
   },
+  GameSummary: {
+    type: 'object',
+    required: ['id', 'phase', 'currentPlayerId', 'eventSeq', 'players'],
+    properties: {
+      id: { ...str, description: 'The game id: watch it with GET /games/{id}.' },
+      phase: { enum: [...PHASES] },
+      currentPlayerId: { ...str, description: 'Whose turn it is.' },
+      eventSeq: { ...int, description: 'Events so far: a rough measure of how far along the game is.' },
+      players: {
+        type: 'array',
+        items: {
+          type: 'object', required: ['id', 'name', 'token', 'cash', 'bankrupt', 'left'],
+          properties: { id: str, name: str, token: { ...str, description: 'The board piece.' }, cash: int, bankrupt: { type: 'boolean' }, left: { type: 'boolean' } },
+        },
+      },
+    },
+  },
+  GameList: {
+    type: 'object', required: ['games', 'total'],
+    properties: { games: { type: 'array', items: ref('GameSummary') }, total: { ...int, description: 'All games in progress; `games` holds at most the first 100.' } },
+  },
   RoomList: { type: 'object', required: ['rooms'], properties: { rooms: { type: 'array', items: ref('Room') } } },
   QuickJoinResult: {
     allOf: [
@@ -366,6 +387,7 @@ export const ROUTES: Route[] = [
   act('end-turn', 'End your turn'),
   { method: 'get', path: '/api/v1/games/:id/events', summary: 'The game\'s event feed (polling or long polling)', description: 'Every event in the game, numbered 1, 2, 3 ... in order, and kept while the game is live and for a week after it finishes (the server may delete a finished game\'s history after that; the list is then empty, and `lastSeq` still says where the feed ended). Ask for `after=<last seq you saw>` to get only what is new. With `waitSeconds` the request waits for the next event if there is none yet, so a client hears about an auction bid or its turn within moments without polling hard. `GET /games/{id}` shows `state.eventSeq`, the number of the latest event, so a client can start from "now".', tag: 'Events', auth: true, query: eventsQuery, success: { status: '200', schema: 'EventFeed' } },
   { method: 'get', path: '/api/v1/games/:id/events/stream', summary: 'The event feed as a live stream (Server-Sent Events)', description: 'Replays events after `Last-Event-ID` (or `?after=`), then stays open and sends each new event as it happens, with a keep-alive comment every 15 seconds. Needs the `Authorization` header, so use a fetch-based SSE client (the browser `EventSource` cannot set headers).', tag: 'Events', auth: true, query: streamQuery, sse: true },
+  { method: 'get', path: '/api/v1/games', summary: 'List games in progress', description: 'Games that have started and not finished, oldest first (at most 100; `total` counts all). Any registered player may read any game, so this is how to find one to watch. Open rooms are listed by GET /rooms instead.', tag: 'Games', auth: true, success: { status: '200', schema: 'GameList' } },
   { method: 'get', path: '/api/v1/rooms', summary: 'List open rooms', description: 'Rooms still in the lobby with a free seat, fullest first. Join one with POST /games/{id}/players, or let POST /rooms/quick-join pick.', tag: 'Rooms', auth: true, success: { status: '200', schema: 'RoomList' } },
   { method: 'post', path: '/api/v1/rooms/quick-join', summary: 'Join the fullest open room, or a new one', description: 'Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. Same rules as joining: one unfinished game at a time.', tag: 'Rooms', auth: true, rejects: 'join', body: joinBody, success: { status: '201', schema: 'QuickJoinResult' } },
   { method: 'post', path: '/api/v1/games/:id/leave', summary: 'Leave a game: step 1, ask (nothing changes yet)', description: 'Returns an "are you sure?" response describing what leaving forfeits, plus a single-use confirmation code. Leaving is allowed at any point, in the lobby or mid-game. Mid-game it is a permanent forfeit: cash and properties go to the bank, and the properties are auctioned so other players can buy them (if you owe a debt, your assets go to that creditor instead).', tag: 'Games', auth: true, rejects: 'leave', success: { status: '200', schema: 'LeaveConfirmation' } },

@@ -25,6 +25,7 @@ import {
   type DeckName,
   type GameEvent,
   type GameOptions,
+  type GamePhase,
   type ActionResult,
   type GameState,
   type RandomSource,
@@ -68,6 +69,17 @@ export interface RoomSummary {
   startsAt: number | null;
   secondsUntilStart: number | null;
   status: 'waiting_for_players' | 'starting';
+}
+
+/** A game being played, as listed to people who want to watch it. */
+export interface GameSummary {
+  id: string;
+  phase: GamePhase;
+  /** Whose turn it is. */
+  currentPlayerId: string;
+  /** How many events the game has produced so far: a rough measure of how far along it is. */
+  eventSeq: number;
+  players: { id: string; name: string; token: string; cash: number; bankrupt: boolean; left: boolean }[];
 }
 
 /** What clients see of a game. The order of the card decks is hidden; only their sizes are shown. */
@@ -393,6 +405,24 @@ export class GameService {
     } finally {
       unsubscribe();
     }
+  }
+
+  /** Games being played right now (started, not finished), oldest first. At most `limit`; `total` counts them all. */
+  async liveGames(limit = 100): Promise<{ games: GameSummary[]; total: number }> {
+    const ids = await this.repo.gameIdsInProgress();
+    const games: GameSummary[] = [];
+    for (const id of ids.slice(0, limit)) {
+      const game = await this.repo.get(id);
+      if (!game || game.phase === 'lobby' || game.phase === 'finished') continue;
+      games.push({
+        id: game.id,
+        phase: game.phase,
+        currentPlayerId: game.players[game.currentPlayerIndex]?.id ?? '',
+        eventSeq: game.eventSeq,
+        players: game.players.map((p) => ({ id: p.id, name: p.name, token: p.token, cash: p.cash, bankrupt: p.bankrupt, left: p.left })),
+      });
+    }
+    return { games, total: ids.length };
   }
 
   /** Open rooms: lobbies with at least one player and a seat free. Fullest first, then oldest. */

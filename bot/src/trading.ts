@@ -122,6 +122,22 @@ export function answerTrade(state: GameState, me: string, trade: Trade): 'accept
 }
 
 /**
+ * The colour groups that an open trade, anyone's, already involves. The bot leaves them alone until that trade is settled.
+ * Without this, two bots that each hold one street of a group both propose to buy the other's at the same time, both
+ * accept, and they have swapped streets and are back where they started: for ever.
+ */
+function groupsInOpenTrades(state: GameState): Set<Group> {
+  const groups = new Set<Group>();
+  for (const t of state.trades) {
+    for (const space of [...t.give.properties, ...t.receive.properties]) {
+      const info = PROPERTIES[space];
+      if (info) groups.add(info.group);
+    }
+  }
+  return groups;
+}
+
+/**
  * A trade that moves the bot closer to a full colour group, or null. It picks a street group where the bot
  * holds part but not all, and asks the owner of one missing space for it, paying cash a little over that
  * owner's asking price. Finishing a group comes first; otherwise it takes the group it is furthest along in.
@@ -129,10 +145,11 @@ export function answerTrade(state: GameState, me: string, trade: Trade): 'accept
  */
 export function findOffer(state: GameState, me: string): TradeOffer | null {
   const cash = cashOf(state, me) - promisedCash(state, me);
+  const busy = groupsInOpenTrades(state);
   const options: { space: number; owner: string; offer: number; completes: boolean; progress: number }[] = [];
 
   for (const [group, members] of Object.entries(GROUPS) as [Group, readonly number[]][]) {
-    if (group === 'railroad' || group === 'utility' || !groupIsBare(state, group)) continue;
+    if (group === 'railroad' || group === 'utility' || !groupIsBare(state, group) || busy.has(group)) continue;
     const mine = members.filter((i) => ownerOf(state, i) === me).length;
     if (mine === 0 || mine === members.length) continue;
     const completes = mine === members.length - 1;

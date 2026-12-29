@@ -115,6 +115,25 @@ describe('proposing a trade', () => {
     expect(findOffer(game({ [ME]: [9], [ANN]: [6, 8] }), ME)).toBeNull();
   });
 
+  describe('while another trade is open in the same group', () => {
+    // Ann holds Oriental (6), I hold Vermont (8) and Connecticut (9) is Bob's: a deal for either is there to be made.
+    const owned = { [ME]: [8], [ANN]: [6], [BOB]: [9] };
+    const open = (from: string, to: string, space: number): Trade => ({ id: 'x', fromId: from, toId: to, give: assets({ cash: 100 }), receive: assets({ properties: [space] }) });
+
+    it('proposes when nothing is open', () => {
+      expect(findOffer(game(owned), ME)).not.toBeNull();
+    });
+    it('waits, whoever the open trade is between: crossing offers are how two bots swap streets for ever', () => {
+      expect(findOffer(game(owned, { trades: [open(ANN, BOB, 9)] }), ME)).toBeNull();
+      expect(findOffer(game(owned, { trades: [open(ANN, ME, 8)] }), ME)).toBeNull();
+    });
+    it('carries on in other groups', () => {
+      const light = { ...owned, [ME]: [8, 1], [BOB]: [9, 3] }; // brown: I hold Mediterranean, Bob holds Baltic
+      const offer = findOffer(game(light, { trades: [open(ANN, BOB, 9)] }), ME);
+      expect(offer?.receive.properties).toEqual([3]);
+    });
+  });
+
   it('never goes after railroads or utilities, which cannot end a game', () => {
     expect(findOffer(game({ [ME]: [5, 15], [ANN]: [25] }), ME)).toBeNull();
     expect(findOffer(game({ [ME]: [12], [ANN]: [28] }), ME)).toBeNull();
@@ -190,6 +209,17 @@ describe('in the policy', () => {
   it('proposes a trade at the end of its turn, before building', () => {
     const state = game({ [ME]: [1], [ANN]: [3] });
     expect(decide(view(state, ['end_turn', 'build', 'propose_trade'], { build: [1] }), ME)).toMatchObject({ type: 'propose_trade', offer: { toPlayerId: ANN } });
+  });
+
+  it('proposes, builds and unmortgages only on its own turn, not whenever the phase is awaiting_end_turn', () => {
+    const state = game({ [ME]: [1, 3], [ANN]: [6] }, { phase: 'awaiting_end_turn' });
+    const wanting = { ...state, currentPlayerIndex: 1 }; // Ann's turn: she can end it, I cannot
+    const view: GameView = {
+      state: wanting,
+      availableActions: { [ME]: ['propose_trade', 'mortgage_property', 'build', 'leave_game'], [ANN]: ['end_turn', 'propose_trade'] },
+      actionTargets: { [ME]: { build: [1] }, [ANN]: {} },
+    };
+    expect(decide(view, ME)).toBeNull();
   });
 
   it('has one offer open at a time', () => {

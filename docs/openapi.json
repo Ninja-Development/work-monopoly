@@ -484,6 +484,59 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "List games in progress",
+        "description": "Games that have started and not finished, oldest first (at most 100; `total` counts all). Any registered player may read any game, so this is how to find one to watch. Open rooms are listed by GET /rooms instead.",
+        "tags": [
+          "Games"
+        ],
+        "operationId": "getGames",
+        "security": [
+          {
+            "playerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/games/{id}": {
@@ -6272,6 +6325,95 @@
               "starting"
             ],
             "description": "\"starting\" means a countdown is running; another joiner restarts it."
+          }
+        }
+      },
+      "GameSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "phase",
+          "currentPlayerId",
+          "eventSeq",
+          "players"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The game id: watch it with GET /games/{id}."
+          },
+          "phase": {
+            "enum": [
+              "lobby",
+              "awaiting_roll",
+              "awaiting_buy_decision",
+              "auction",
+              "resolving_debt",
+              "awaiting_end_turn",
+              "finished"
+            ]
+          },
+          "currentPlayerId": {
+            "type": "string",
+            "description": "Whose turn it is."
+          },
+          "eventSeq": {
+            "type": "integer",
+            "description": "Events so far: a rough measure of how far along the game is."
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "token",
+                "cash",
+                "bankrupt",
+                "left"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string",
+                  "description": "The board piece."
+                },
+                "cash": {
+                  "type": "integer"
+                },
+                "bankrupt": {
+                  "type": "boolean"
+                },
+                "left": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "GameList": {
+        "type": "object",
+        "required": [
+          "games",
+          "total"
+        ],
+        "properties": {
+          "games": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameSummary"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "All games in progress; `games` holds at most the first 100."
           }
         }
       },

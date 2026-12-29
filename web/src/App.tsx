@@ -1,101 +1,83 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuctionPanel } from './Auction';
 import { Board } from './Board';
 import { CardPopup } from './CardPopup';
-import { forgetCredentials, loadCredentials, saveCredentials } from './credentials';
 import { describeTrade, statusLine } from './describe';
 import { Dice } from './Dice';
 import { EventLog } from './EventLog';
+import { GameList, pickRandom } from './GameList';
 import { Players } from './Players';
 import { useGame } from './useGame';
+import { useLiveGames } from './useLiveGames';
+import { useViewer } from './useViewer';
 import { useWalkers } from './useWalkers';
-import type { Registration } from './types';
 
 /** The game being watched lives in the address (#/game/<id>), so a view can be bookmarked and shared. */
-function useGameIdFromHash(): [string | null, (id: string | null) => void] {
-  const read = () => /^#\/game\/([^/]+)/.exec(location.hash)?.[1] ?? null;
+function useGameIdFromHash(): [string | null, (id: string, replace?: boolean) => void] {
+  const read = () => {
+    const raw = /^#\/game\/([^/]+)/.exec(location.hash)?.[1];
+    return raw ? decodeURIComponent(raw) : null;
+  };
   const [id, setId] = useState(read);
   useEffect(() => {
     const on = () => setId(read());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  return [id, (next) => { location.hash = next ? `#/game/${encodeURIComponent(next)}` : ''; }];
+  const open = useCallback((next: string, replace = false) => {
+    const hash = `#/game/${encodeURIComponent(next)}`;
+    if (replace) location.replace(hash); // choosing for the visitor should not add a history entry to back out of
+    else location.hash = hash;
+  }, []);
+  return [id, open];
 }
 
 export function App() {
-  const [me, setMe] = useState<Registration | null>(loadCredentials);
-  const [gameId, openGame] = useGameIdFromHash();
-  // Opening a shared link should just work: with a game in the address, register a throwaway viewer name.
+  const { viewer, error, renew } = useViewer();
+  if (!viewer) {
+    return (
+      <main className="centered">
+        <div className="panel">{error ? <p className="error">{error}</p> : 'Joining as a viewer…'}</div>
+      </main>
+    );
+  }
+  return <Shell token={viewer.token} renew={renew} />;
+}
+
+function Shell({ token, renew }: { token: string; renew: () => void }) {
+  const [gameId, open] = useGameIdFromHash();
+  const live = useLiveGames(token, renew);
+  // Arriving with no game in the address: watch one at random, once. After that the visitor chooses.
+  const chose = useRef(false);
   useEffect(() => {
-    if (me || !gameId) return;
-    let cancelled = false;
-    (async () => {
-      for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
-        try {
-          const r = await api.register(`Viewer ${Math.random().toString(36).slice(2, 7)}`);
-          if (!cancelled) { saveCredentials(r); setMe(r); }
-          return;
-        } catch (e) {
-          if (!(e instanceof ApiError) || e.status === 0 || e.status === 429) return; // the welcome form shows the problem
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [me, gameId]);
-  if (!me && gameId) return <main className="centered"><div className="panel">Joining as a viewer…</div></main>;
-  if (!me) return <Welcome onRegistered={(r) => { saveCredentials(r); setMe(r); }} />;
-  if (!gameId) return <Pick onOpen={openGame} name={me.name} onForget={() => { forgetCredentials(); setMe(null); }} />;
-  return <Watch gameId={decodeURIComponent(gameId)} me={me} onLeave={() => openGame(null)} onForget={() => { forgetCredentials(); setMe(null); openGame(null); }} />;
-}
-
-function Welcome({ onRegistered }: { onRegistered: (r: Registration) => void }) {
-  const [name, setName] = useState('Viewer');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      onRegistered(await api.register(name.trim()));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setBusy(false);
+    if (gameId) chose.current = true;
+    if (chose.current || !live.loaded) return;
+    const pick = pickRandom(live.games);
+    if (pick) {
+      chose.current = true;
+      open(pick.id, true);
     }
-  };
+  }, [gameId, live.loaded, live.games, open]);
+
   return (
-    <main className="centered">
-      <form className="panel" onSubmit={submit}>
-        <h1>Work Monopoly</h1>
-        <p>Watching a game needs a registered name, like every other client of the engine. Pick one that nobody else is using.</p>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus aria-label="Your name" />
-        <button disabled={busy || !name.trim()}>Start watching</button>
-        {error && <p className="error">{error}</p>}
-      </form>
-    </main>
+    <div className="shell">
+      <GameList live={live} selected={gameId} onSelect={(id) => open(id)} />
+      {gameId ? (
+        <Watch key={gameId} gameId={gameId} token={token} renew={renew} />
+      ) : (
+        <main className="centered">
+          <div className="panel">
+            <h1>Work Monopoly</h1>
+            <p>{live.loaded ? 'No game is being played right now. One will open here as soon as there is one.' : 'Looking for a game to watch…'}</p>
+          </div>
+        </main>
+      )}
+    </div>
   );
 }
 
-function Pick({ onOpen, name, onForget }: { onOpen: (id: string) => void; name: string; onForget: () => void }) {
-  const [id, setId] = useState('');
-  return (
-    <main className="centered">
-      <form className="panel" onSubmit={(e) => { e.preventDefault(); if (id.trim()) onOpen(id.trim()); }}>
-        <h1>Watch a game</h1>
-        <p>Paste a game id. A bot prints it when it joins; the API returns it when a room is created.</p>
-        <input value={id} onChange={(e) => setId(e.target.value)} placeholder="game id" autoFocus aria-label="Game id" />
-        <button disabled={!id.trim()}>Watch</button>
-        <p className="muted">Signed in as {name}. <a href="#" onClick={(e) => { e.preventDefault(); onForget(); }}>Use another name</a></p>
-      </form>
-    </main>
-  );
-}
-
-function Watch({ gameId, me, onLeave, onForget }: { gameId: string; me: Registration; onLeave: () => void; onForget: () => void }) {
-  const { state, events, liveAfter, error } = useGame(gameId, me.token);
+function Watch({ gameId, token, renew }: { gameId: string; token: string; renew: () => void }) {
+  const { state, events, liveAfter, error } = useGame(gameId, token);
   const shown = useWalkers(state?.players ?? []);
   if (error && !state) {
     return (
@@ -103,8 +85,7 @@ function Watch({ gameId, me, onLeave, onForget }: { gameId: string; me: Registra
         <div className="panel">
           <h1>Cannot watch this game</h1>
           <p className="error">{error.message}</p>
-          <button onClick={onLeave}>Back</button>
-          {error.status === 401 && <button onClick={onForget}>Register again</button>}
+          {error.status === 401 && <button onClick={renew}>Register again</button>}
         </div>
       </main>
     );
@@ -147,7 +128,7 @@ function Watch({ gameId, me, onLeave, onForget }: { gameId: string; me: Registra
       </div>
       <aside className="side">
         <header>
-          <button className="link" onClick={onLeave}>← Games</button>
+          <span className="muted">{state.phase === 'finished' ? 'Finished' : 'Live'}</span>
           <span className="muted">bank: {state.bank.houses} houses · {state.bank.hotels} hotels</span>
         </header>
         {error && <div className="error banner">{error.message} — retrying…</div>}

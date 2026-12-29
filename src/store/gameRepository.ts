@@ -49,6 +49,8 @@ export interface GameRepository {
   unfinishedGameIds(playerId: string): Promise<string[]>;
   /** Ids of games currently in the given phase (open rooms, running auctions), oldest first. */
   gameIdsInPhase(phase: GamePhase): Promise<string[]>;
+  /** Ids of games that have started and are not finished (everything but lobby and finished), oldest first. */
+  gameIdsInProgress(): Promise<string[]>;
   /**
    * The leaderboard, best first. It is built from the results of finished games, which are written in
    * the same step as the game's final save and kept when the game is cleaned up.
@@ -154,6 +156,10 @@ export class InMemoryGameRepository implements GameRepository {
 
   async gameIdsInPhase(phase: GamePhase) {
     return [...this.games.values()].filter((g) => g.phase === phase).map((g) => g.id);
+  }
+
+  async gameIdsInProgress() {
+    return [...this.games.values()].filter((g) => g.phase !== 'lobby' && g.phase !== 'finished').map((g) => g.id);
   }
 
   async eventsAfter(gameId: string, afterSeq: number, limit: number) {
