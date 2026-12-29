@@ -64,13 +64,13 @@ describe('the bot picks only what the engine offers', () => {
   });
 
   describe('trade offers', () => {
-    const offer: Trade = { id: 't7', fromId: THEM, toId: ME };
-    it('rejects an offer made to it when it has nothing else to do', () => {
+    const offer: Trade = { id: 't7', fromId: THEM, toId: ME, give: { cash: 0, properties: [], jailCards: [] }, receive: { cash: 0, properties: [], jailCards: [] } }; // an empty offer: nothing to gain
+    it('rejects an offer that gives it nothing, when it has nothing else to do', () => {
       expect(decide(view('awaiting_roll', ['reject_trade', 'accept_trade'], {}, [offer]), ME)).toEqual({ type: 'reject_trade', tradeId: 't7' });
     });
-    it('plays its turn first, and ignores offers between other players', () => {
-      expect(decide(view('awaiting_roll', ['roll_dice', 'reject_trade'], {}, [offer]), ME)).toEqual({ type: 'roll' });
-      expect(decide(view('awaiting_roll', ['reject_trade'], {}, [{ id: 't8', fromId: THEM, toId: 'third' }]), ME)).toBeNull();
+    it('answers an offer made to it before playing its turn, and ignores offers between other players', () => {
+      expect(decide(view('awaiting_roll', ['roll_dice', 'reject_trade'], {}, [offer]), ME)).toEqual({ type: 'reject_trade', tradeId: 't7' });
+      expect(decide(view('awaiting_roll', ['roll_dice', 'reject_trade'], {}, [{ ...offer, id: 't8', toId: 'third' }]), ME)).toEqual({ type: 'roll' });
     });
   });
 
@@ -79,8 +79,8 @@ describe('the bot picks only what the engine offers', () => {
       const v = view('awaiting_end_turn', ['end_turn', 'build'], targets);
       return { ...v, state: { ...v.state, players: v.state.players.map((p) => (p.id === ME ? { ...p, cash } : p)) } };
     };
-    it('builds on the first space the engine allows, before ending its turn, when it has cash to spare', () => {
-      expect(decide(withCash(BUILD_ABOVE + 1, { build: [8, 9] }), ME)).toEqual({ type: 'build', spaceIndex: 8 });
+    it('builds on a space the engine allows (the dearer street, here Connecticut), before ending its turn, when it has cash to spare', () => {
+      expect(decide(withCash(BUILD_ABOVE + 1, { build: [8, 9] }), ME)).toEqual({ type: 'build', spaceIndex: 9 });
     });
     it('keeps a cash reserve: no building at or below the threshold', () => {
       expect(decide(withCash(BUILD_ABOVE, { build: [8] }), ME)).toEqual({ type: 'end_turn' });

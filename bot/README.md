@@ -29,11 +29,13 @@ The policy is in `src/decide.ts`, a pure function from "what the engine says is 
 - buys any property it lands on if it can afford it, and otherwise declines;
 - rolls, uses a Get Out of Jail Free card if it has one (never pays the fine), and ends its turn;
 - bids in an auction only for a property that **completes** a set it owns (up to 1.5 times the list price), **adds to** a set it has started (up to the list price), or **blocks** another player who owns every other space in that set and would complete it (up to 1.25 times). It raises by $10 at a time, never takes its cash below $100, never bids against itself, and passes on everything else, including house and hotel auctions. The limits and the reserve are constants in `src/bidding.ts`. A set counts for railroads and utilities too. It does not check whether a started set can still be completed: if a rival also holds a space in the group, it still bids to grow its share;
-- rejects trade offers made to it;
-- builds when its cash is above $500 and the engine allows it, because a game where nobody builds never ends;
+- **answers trade offers first**, before anything else on its turn. It accepts only a plain trade (cash and unmortgaged, unbuilt properties; no jail cards) that gives it strictly more than it gives up and leaves it at least $100 after any cash it has already promised in its own open proposals; otherwise it rejects;
+- **proposes buy-offers** at the end of its turn, one open proposal at a time: for a street in a colour group it partly owns, held by another player, it offers 110% of an asking price (100% of list price, 150% if the sale completes the buyer's set, 200% if it would cost the seller their own full set, which it never offers for). It will pay up to 250% of list price to complete a set and 160% to grow one, and never offers cash that would take it below the reserve. Prices are integer percentages in `src/trading.ts`;
+- **unmortgages** when its cash allows (cost plus the $100 reserve), preferring groups it owns entirely, since a game where everything is mortgaged collects no rent and never ends;
+- builds when its cash is above $500 and the engine allows it, because a game where nobody builds never ends. It concentrates houses on the dearest group that already has the most, so hotels arrive before the bank's 32 houses are spread thin;
 - in debt, pays as soon as it can, otherwise sells buildings, then mortgages, and declares bankruptcy only when nothing is left.
 
-**Known limit:** the bot never trades, so if the properties end up split so that nobody owns a full colour set, nobody can build and the game can run for ever. The next step for the bot is to propose and answer trades.
+**Known limit:** trading is one simple kind (cash for a street). The bot does not trade railroads, utilities or jail cards, swap properties, or counter-offer.
 
 ## Layout
 - `src/client.ts` is the typed API client: register, join, read state, every action, events (with long-polling), leaderboard. It waits out a 429 as long as the engine says.
@@ -42,4 +44,4 @@ The policy is in `src/decide.ts`, a pure function from "what the engine says is 
 - `src/credentials.ts` saves the token, `src/config.ts` reads the settings, `src/types.ts` has the parts of the API the bot reads, `src/index.ts` is the entry point.
 
 ## Test
-`npm test` runs the policy and client tests, and plays whole games against the real engine, which it starts itself on a spare port (in memory, no rate limits). One test seats four bots and checks that the engine never refuses a move, except one that arrives after the game has just ended; the other ends a game by having a player leave and checks the bot sees it end and reports its win.
+`npm test` runs the policy and client tests, and plays whole games against the real engine, which it starts itself on a spare port (in memory, no rate limits). Two tests seat four bots and check that the game **finishes**, that bots trade and bid, that the points and leaderboard are right, and that the engine never refuses a move, except one that arrives after the game has just ended; another ends a game by having a player leave and checks the bot sees it end and reports its win.

@@ -47,10 +47,25 @@ export interface Debt {
   reason: string;
 }
 
+/** What one side of a trade hands over. */
+export interface TradeAssets {
+  cash: number;
+  /** Space indices of streets, railroads and utilities. */
+  properties: number[];
+  /** Which decks' Get Out of Jail Free cards. */
+  jailCards: string[];
+}
+
 export interface Trade {
   id: string;
+  /** The proposer. */
   fromId: string;
+  /** The player it was offered to. */
   toId: string;
+  /** What the proposer hands over. */
+  give: TradeAssets;
+  /** What the proposer asks for. */
+  receive: TradeAssets;
 }
 
 export interface Placement {

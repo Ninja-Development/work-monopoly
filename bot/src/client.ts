@@ -1,4 +1,4 @@
-import type { ActionResult, EventFeed, GameView, JoinResult, Leaderboard, Me, Registration } from './types.js';
+import type { ActionResult, EventFeed, GameView, JoinResult, Leaderboard, Me, Registration, TradeAssets } from './types.js';
 
 /** The engine refused a request. `code` is its machine-readable error code, e.g. NOT_YOUR_TURN. */
 export class ApiError extends Error {
@@ -111,6 +111,13 @@ export class EngineClient {
   payDebt(gameId: string) { return this.act(gameId, 'pay-debt'); }
   declareBankruptcy(gameId: string) { return this.act(gameId, 'declare-bankruptcy'); }
   endTurn(gameId: string) { return this.act(gameId, 'end-turn'); }
+  /** Offers a trade: `give` is what we hand over, `receive` what we ask for. It stays open until answered, withdrawn or expired. */
+  proposeTrade(gameId: string, offer: { toPlayerId: string; give: TradeAssets; receive: TradeAssets }): Promise<ActionResult> {
+    return this.request('POST', `/games/${gameId}/trades`, { ...offer, unmortgage: [] });
+  }
+  acceptTrade(gameId: string, tradeId: string): Promise<ActionResult> {
+    return this.request('POST', `/games/${gameId}/trades/${tradeId}/accept`, {});
+  }
   rejectTrade(gameId: string, tradeId: string): Promise<ActionResult> {
     return this.request('POST', `/games/${gameId}/trades/${tradeId}/reject`, {});
   }

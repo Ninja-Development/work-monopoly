@@ -69,14 +69,21 @@ function perform(client: EngineClient, gameId: string, move: Move): Promise<Acti
     case 'pay_debt': return client.payDebt(gameId);
     case 'sell_building': return client.sellBuilding(gameId, move.spaceIndex);
     case 'mortgage': return client.mortgage(gameId, move.spaceIndex);
+    case 'unmortgage': return client.unmortgage(gameId, move.spaceIndex);
     case 'build': return client.build(gameId, move.spaceIndex);
     case 'declare_bankruptcy': return client.declareBankruptcy(gameId);
     case 'end_turn': return client.endTurn(gameId);
+    case 'propose_trade': return client.proposeTrade(gameId, move.offer);
+    case 'accept_trade': return client.acceptTrade(gameId, move.tradeId);
     case 'reject_trade': return client.rejectTrade(gameId, move.tradeId);
   }
 }
 
-const describe = (move: Move) => ('spaceIndex' in move ? `${move.type} ${move.spaceIndex}` : 'amount' in move ? `${move.type} $${move.amount}` : move.type);
+const describe = (move: Move) =>
+  'spaceIndex' in move ? `${move.type} ${move.spaceIndex}`
+  : 'amount' in move ? `${move.type} $${move.amount}`
+  : 'offer' in move ? `${move.type} $${move.offer.give.cash} for space ${move.offer.receive.properties.join(',')}`
+  : move.type;
 
 /**
  * Plays until the game is over (or `signal` aborts): asks the engine what is legal, picks a move, does it.

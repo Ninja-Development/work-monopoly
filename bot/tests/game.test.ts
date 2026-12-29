@@ -20,34 +20,56 @@ async function seat(n: number, options: Record<string, unknown> = {}) {
   return { clients, ids, gameId: game.state.id };
 }
 
+/** Every move that matters in the logs below, counted as the bots make them. */
+interface Tally {
+  moves: number;
+  bids: number;
+  proposed: number;
+  accepted: number;
+}
+
+/** Plays four bots in one game to the end (or to a safety cap, which fails the test) and says how it went. */
+async function playFourBots(options: Record<string, unknown>) {
+  const { clients, ids, gameId } = await seat(4, options);
+  const stop = new AbortController();
+  const tally: Tally = { moves: 0, bids: 0, proposed: 0, accepted: 0 };
+  const log = (move: string) => {
+    tally.moves++;
+    if (move.startsWith('bid')) tally.bids++;
+    if (move.startsWith('propose_trade')) tally.proposed++;
+    if (move.startsWith('accept_trade')) tally.accepted++;
+    if (tally.moves >= 8000) stop.abort(); // a game that has not ended by now is stuck
+  };
+  const runs = await Promise.all(clients.map((c, i) => playGame(c, gameId, ids[i]!, { signal: stop.signal, log })));
+
+  // Every move the bot picked was legal. The one honest exception is a game that ended under it: two players
+  // can be in debt at once, and when one goes bankrupt and ends the game the other's move arrives too late.
+  const gameEnded = /game is over|not in progress/;
+  for (const { stats } of runs) expect(stats.refusals.filter((r) => !gameEnded.test(r)).join(' | ')).toBe('');
+  return { clients, gameId, tally, view: await clients[0]!.game(gameId) };
+}
+
 describe('bots against the real engine', () => {
-  it('four bots play a long game and the engine never refuses a move', { timeout: 120_000 }, async () => {
-    const { clients, ids, gameId } = await seat(4, { startingCash: 150 });
-    // Greedy buying can leave nobody with a full colour set, and a game like that never ends, so the
-    // test plays a fixed number of moves in total and stops. If the game does end, that is checked too.
-    const stop = new AbortController();
-    let total = 0;
-    let bids = 0;
-    const count = (move: string) => {
-      if (move.startsWith('bid')) bids++;
-      if (++total >= 1500) stop.abort();
-    };
-    const runs = await Promise.all(clients.map((c, i) => playGame(c, gameId, ids[i]!, { signal: stop.signal, log: count })));
+  it('four bots play a whole game under the standard rules, trading as they go, and it ends', { timeout: 120_000 }, async () => {
+    const { clients, tally, view } = await playFourBots({});
 
-    // Every move the bot picked was legal. The one honest exception is a game that ended under it: two players
-    // can be in debt at once, and when one goes bankrupt and ends the game the other's move arrives too late.
-    const gameEnded = /game is over|not in progress/;
-    for (const { stats } of runs) expect(stats.refusals.filter((r) => !gameEnded.test(r))).toEqual([]);
-    expect(total).toBeGreaterThan(200); // a real game was played (some finish well before the cap)
-    expect(bids).toBeGreaterThan(0); // the bots really bid in auctions, and the engine accepted every bid
-    const view = await clients[0]!.game(gameId);
-    expect(view.state.eventSeq).toBeGreaterThan(200);
-    expect(view.state.players.some((p) => p.cash !== 150)).toBe(true); // money really moved
+    expect(view.state.phase).toBe('finished'); // without trading, games stalled with every colour group split
+    expect(tally.accepted).toBeGreaterThan(0); // and the trades were real: proposed, then accepted by another bot
+    expect(tally.proposed).toBeGreaterThanOrEqual(tally.accepted);
+    expect(view.state.placements.map((p) => p.place)).toEqual([1, 2, 3, 4]);
+    expect(view.state.placements.map((p) => p.points)).toEqual([4, 3, 2, 0]);
+    expect(view.state.placements[0]!.playerId).toBe(view.state.winnerId);
 
-    if (view.state.phase === 'finished') {
-      expect(view.state.placements.map((p) => p.points)).toEqual([4, 3, 2, 0]);
-      expect((await clients[0]!.leaderboard()).total).toBeGreaterThanOrEqual(4);
-    }
+    // The points landed on the leaderboard, one row per bot.
+    const board = await clients[0]!.leaderboard();
+    expect(board.total).toBe(4);
+    for (const p of view.state.placements) expect(board.entries.find((e) => e.playerId === p.playerId)).toMatchObject({ points: p.points, games: 1 });
+  });
+
+  it('bids in auctions with a smaller purse (more properties go to auction), and the engine accepts every bid', { timeout: 120_000 }, async () => {
+    const { tally, view } = await playFourBots({ startingCash: 400 });
+    expect(view.state.phase).toBe('finished');
+    expect(tally.bids).toBeGreaterThan(0);
   });
 
   it('sees the game end under it, and reports its own place', { timeout: 60_000 }, async () => {
