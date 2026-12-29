@@ -158,4 +158,24 @@ describe('API trades', () => {
     expect(empty.statusCode).toBe(422);
     expect(empty.json().error.code).toBe('INVALID_TRADE');
   });
+  it('decides who goes first by a roll-off, announced in the feed, unless the room switches it off', async () => {
+    const app = buildApp({ random: seededRandom(7) });
+    const id = (await newGame(app, { startCountdownSeconds: 0, maxPlayers: 2, turnSeconds: 0, debtSeconds: 0 })).state.id as string;
+    const ann = await joinAs(app, id, 'Ann', 'dog');
+    const bob = await joinAs(app, id, 'Bob', 'car');
+    const state = (await viewGame(app, id, ann)).state;
+    expect(state.options.rollOffForFirstTurn).toBe(true);
+    const feed = (await app.inject({ url: `/api/v1/games/${id}/events`, headers: ann.headers })).json().events as { event: { type: string; firstPlayerId?: string } }[];
+    const types = feed.map((e) => e.event.type);
+    expect(types.indexOf('turn_order_decided')).toBe(types.indexOf('game_started') + 1);
+    const decided = feed.find((e) => e.event.type === 'turn_order_decided')!.event;
+    expect(state.players[state.currentPlayerIndex].id).toBe(decided.firstPlayerId);
+    expect([ann.playerId, bob.playerId]).toContain(decided.firstPlayerId);
+
+    const off = (await newGame(app, { ...FAST, rollOffForFirstTurn: false })).state.id as string;
+    const a2 = await joinAs(app, off, 'Cat', 'dog');
+    await joinAs(app, off, 'Dan', 'car');
+    const s2 = (await viewGame(app, off, a2)).state;
+    expect(s2.players[s2.currentPlayerIndex].id).toBe(a2.playerId);
+  });
 });

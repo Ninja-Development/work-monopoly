@@ -421,6 +421,9 @@
                     "minimum": 0,
                     "maximum": 100
                   },
+                  "rollOffForFirstTurn": {
+                    "type": "boolean"
+                  },
                   "startCountdownSeconds": {
                     "type": "integer",
                     "minimum": 0,
@@ -4035,9 +4038,14 @@
               "turnSeconds",
               "debtSeconds",
               "forfeitAfterTimeouts",
-              "tradeSeconds"
+              "tradeSeconds",
+              "rollOffForFirstTurn"
             ],
             "properties": {
+              "rollOffForFirstTurn": {
+                "type": "boolean",
+                "description": "Everyone rolls at the start and the highest total goes first (a `turn_order_decided` event reports it). When false the first player to join goes first."
+              },
               "auctionTurnSeconds": {
                 "type": "integer",
                 "description": "How long a bidder has to bid or pass before being passed automatically. 0 = no limit."
@@ -4372,6 +4380,55 @@
         "properties": {
           "type": {
             "const": "game_started"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnOrderDecidedEvent": {
+        "type": "object",
+        "description": "The opening roll-off is over (sent right after `game_started`). Play goes to the highest roller and then round the table in seating order.",
+        "required": [
+          "type",
+          "rounds",
+          "firstPlayerId"
+        ],
+        "properties": {
+          "type": {
+            "const": "turn_order_decided"
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "playerId",
+                  "dice"
+                ],
+                "properties": {
+                  "playerId": {
+                    "type": "string"
+                  },
+                  "dice": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 6
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "The two dice."
+                  }
+                }
+              }
+            },
+            "description": "Each round of rolls. After a tie only the tied players roll again."
+          },
+          "firstPlayerId": {
+            "type": "string",
+            "description": "Who takes the first turn."
           }
         },
         "additionalProperties": false
@@ -5660,6 +5717,9 @@
             "$ref": "#/components/schemas/GameStartedEvent"
           },
           {
+            "$ref": "#/components/schemas/TurnOrderDecidedEvent"
+          },
+          {
             "$ref": "#/components/schemas/DiceRolledEvent"
           },
           {
@@ -5802,6 +5862,7 @@
           "propertyName": "type",
           "mapping": {
             "game_started": "#/components/schemas/GameStartedEvent",
+            "turn_order_decided": "#/components/schemas/TurnOrderDecidedEvent",
             "dice_rolled": "#/components/schemas/DiceRolledEvent",
             "player_moved": "#/components/schemas/PlayerMovedEvent",
             "passed_go": "#/components/schemas/PassedGoEvent",

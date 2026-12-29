@@ -140,8 +140,9 @@ const components: Record<string, Json> = {
     properties: {
       id: str, phase: { enum: [...PHASES] },
       options: {
-        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts', 'tradeSeconds'],
+        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts', 'tradeSeconds', 'rollOffForFirstTurn'],
         properties: {
+          rollOffForFirstTurn: { type: 'boolean', description: 'Everyone rolls at the start and the highest total goes first (a `turn_order_decided` event reports it). When false the first player to join goes first.' },
           auctionTurnSeconds: { ...int, description: 'How long a bidder has to bid or pass before being passed automatically. 0 = no limit.' },
           turnSeconds: { ...int, description: 'How long the player on the move has to roll, decide on a purchase or end their turn before the engine does it for them (roll, decline the purchase, end the turn). 0 = no limit.' },
           tradeSeconds: { ...int, description: 'How long a trade proposal stays open before it lapses. 0 = until answered or withdrawn.' },

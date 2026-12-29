@@ -31,6 +31,16 @@ const phase = (): Json => ({ $ref: '#/components/schemas/GamePhase' });
 
 export const EVENT_SPECS: { [K in EventType]: EventSpec<K> } = {
   game_started: { description: 'The game has begun: the first player is to roll.', fields: {} },
+  turn_order_decided: {
+    description: 'The opening roll-off is over (sent right after `game_started`). Play goes to the highest roller and then round the table in seating order.',
+    fields: {
+      rounds: withDoc({
+        type: 'array',
+        items: { type: 'array', items: { type: 'object', required: ['playerId', 'dice'], properties: { playerId: str, dice } } },
+      }, 'Each round of rolls. After a tie only the tied players roll again.'),
+      firstPlayerId: player('Who takes the first turn.'),
+    },
+  },
   dice_rolled: { description: 'A player rolled for their turn.', fields: { playerId: player(), dice, isDouble: bool } },
   player_moved: { description: 'A token moved (also fired when a card or the Go To Jail space moves it).', fields: { playerId: player(), from: space('Where it started.'), to: space('Where it ended.') } },
   passed_go: { description: 'A player passed or landed on Go and collected their salary.', fields: { playerId: player(), amount: money() } },

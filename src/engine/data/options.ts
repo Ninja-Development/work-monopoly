@@ -14,6 +14,7 @@ export const DEFAULT_OPTIONS: GameOptions = {
   // About two idle turns: one idle turn is already two or three timeouts (roll, purchase, end of turn)
   forfeitAfterTimeouts: 6,
   tradeSeconds: 120,
+  rollOffForFirstTurn: true,
 };
 
 export const BANK_SUPPLY = { houses: 32, hotels: 12 } as const;

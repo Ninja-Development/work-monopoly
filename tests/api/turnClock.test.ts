@@ -7,7 +7,7 @@ import { newGame, registerPlayer, viewGame, world, type Registered } from './hel
 /** Ann and Bob in a started game with the turn clock on (60s a turn, 120s in debt), and a controllable clock. */
 async function table(options: object = {}, dice: [number, number] = [1, 2], repo = new InMemoryGameRepository()) {
   const w = world(repo, 1_000_000, fixedDice(...dice));
-  const id = (await newGame(w.app, { startCountdownSeconds: 0, maxPlayers: 2, ...options })).state.id as string;
+  const id = (await newGame(w.app, { startCountdownSeconds: 0, maxPlayers: 2, rollOffForFirstTurn: false, ...options })).state.id as string;
   const [ann, bob] = [await registerPlayer(w.app, 'Ann'), await registerPlayer(w.app, 'Bob')];
   await w.join(id, ann);
   await w.join(id, bob);
@@ -149,7 +149,7 @@ describe('turn clock', () => {
     // Three players, so the game goes on after one is removed. Dice 1+2: every roll lands on Baltic Avenue.
     async function three(options: object = {}, random: RandomSource = fixedDice(1, 2)) {
       const w = world(new InMemoryGameRepository(), 1_000_000, random);
-      const id = (await newGame(w.app, { maxPlayers: 3, auctionTurnSeconds: 0, ...options })).state.id as string;
+      const id = (await newGame(w.app, { maxPlayers: 3, rollOffForFirstTurn: false, auctionTurnSeconds: 0, ...options })).state.id as string;
       const [ann, bob, cy] = [await registerPlayer(w.app, 'Ann'), await registerPlayer(w.app, 'Bob'), await registerPlayer(w.app, 'Cy')];
       for (const p of [ann, bob, cy]) await w.join(id, p);
       w.advance(30);

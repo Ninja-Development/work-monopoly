@@ -62,15 +62,38 @@ export function createGame(options: Partial<GameOptions> = {}, id: string = rand
 }
 
 /**
- * Begins the game: shuffles the decks and gives the first joiner the first turn. Rooms call this
- * themselves when their countdown ends; `start_game` calls it for rooms that don't start automatically.
+ * The opening roll-off: everyone rolls two dice, the highest total goes first, and only the tied
+ * players roll again. Returns the winner's seat and every round, for the event.
+ */
+function rollOff(state: GameState, random: RandomSource): { first: number; rounds: { playerId: string; dice: [number, number] }[][] } {
+  const rounds: { playerId: string; dice: [number, number] }[][] = [];
+  let contenders = state.players.map((_, i) => i);
+  while (contenders.length > 1) {
+    const round = contenders.map((i) => ({ i, dice: [random.int(1, 6), random.int(1, 6)] as [number, number] }));
+    rounds.push(round.map(({ i, dice }) => ({ playerId: state.players[i]!.id, dice })));
+    const best = Math.max(...round.map((r) => r.dice[0] + r.dice[1]));
+    contenders = round.filter((r) => r.dice[0] + r.dice[1] === best).map((r) => r.i);
+  }
+  return { first: contenders[0]!, rounds };
+}
+
+/**
+ * Begins the game: shuffles the decks and settles who goes first, by a roll-off (the default) or,
+ * with `rollOffForFirstTurn` off, the first joiner. Seating order stays the join order; play goes round
+ * it from the first player. Rooms call this themselves when their countdown ends; `start_game` calls
+ * it for rooms that don't start automatically.
  */
 export function startGame(state: GameState, random: RandomSource = systemRandom): ActionResult {
   if (state.phase !== 'lobby') throw new EngineError('INVALID_PHASE', 'The game has already started');
   if (state.players.length < MIN_PLAYERS) throw new EngineError('NOT_ENOUGH_PLAYERS', `A game needs at least ${MIN_PLAYERS} players`);
+  const decided = state.options.rollOffForFirstTurn ? rollOff(state, random) : null;
+  const first = decided?.first ?? 0;
   return {
-    state: shuffleDecks({ ...state, phase: 'awaiting_roll', currentPlayerIndex: 0, startsAt: null }, random),
-    events: [{ type: 'game_started' }],
+    state: shuffleDecks({ ...state, phase: 'awaiting_roll', currentPlayerIndex: first, startsAt: null }, random),
+    events: [
+      { type: 'game_started' },
+      ...(decided ? [{ type: 'turn_order_decided' as const, rounds: decided.rounds, firstPlayerId: state.players[first]!.id }] : []),
+    ],
   };
 }
 

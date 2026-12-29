@@ -20,6 +20,7 @@ function validator() {
 
 /** Events the bot games rarely or never produce (timers, forfeits, shortage auctions...), checked from samples instead. */
 const SAMPLES: GameEvent[] = [
+  { type: 'turn_order_decided', rounds: [[{ playerId: 'p', dice: [3, 4] }, { playerId: 'q', dice: [3, 4] }], [{ playerId: 'p', dice: [1, 2] }, { playerId: 'q', dice: [6, 5] }]], firstPlayerId: 'q' },
   { type: 'free_parking_collected', playerId: 'p', amount: 120 },
   { type: 'card_dice_rolled', playerId: 'p', dice: [2, 5] },
   { type: 'jail_card_returned', playerId: 'p', deck: 'chance' },

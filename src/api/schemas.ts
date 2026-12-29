@@ -18,6 +18,8 @@ export const createBody = z
     tradeSeconds: z.number().int().min(0).max(3600).optional(),
     /** Remove a player the engine has had to act for this many times in a row. 0 = never. Default 6. */
     forfeitAfterTimeouts: z.number().int().min(0).max(100).optional(),
+    /** Roll the dice at the start to decide who goes first (official rules). False: the first player to join goes first. Default true. */
+    rollOffForFirstTurn: z.boolean().optional(),
     /** Seconds the room waits after a player joins before starting. 0 starts as soon as two have joined. Default 30. */
     startCountdownSeconds: z.number().int().min(0).max(600).optional(),
   })

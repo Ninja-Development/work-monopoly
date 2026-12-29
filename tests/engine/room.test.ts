@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addPlayer, applyAction, availableActions, countdownDue, createGame, EngineError, startGame, updateCountdown, type GameState } from '../../src/engine/index.js';
 import { fixedDice } from '../helpers.js';
+import { seededRandom } from '../../src/engine/index.js';
 
 const NOW = 1_000_000;
 function room(count: number, options = {}): GameState {
@@ -49,7 +50,7 @@ describe('room countdown rules', () => {
   it('does nothing for rooms that start by hand, or games already under way', () => {
     const manual = room(2, { autoStart: false });
     expect(updateCountdown(manual, NOW, 'joined')).toEqual({ state: manual, startNow: false });
-    const started = startGame(room(2), fixedDice()).state;
+    const started = startGame(room(2, { rollOffForFirstTurn: false }), fixedDice()).state;
     expect(updateCountdown(started, NOW, 'joined').startNow).toBe(false);
   });
 
@@ -64,14 +65,65 @@ describe('room countdown rules', () => {
 
 describe('starting a room', () => {
   it('shuffles, clears the countdown and gives the first joiner the first turn', () => {
-    const r = startGame({ ...room(3), startsAt: NOW }, fixedDice());
+    const r = startGame({ ...room(3, { rollOffForFirstTurn: false }), startsAt: NOW }, fixedDice());
     expect(r.state).toMatchObject({ phase: 'awaiting_roll', startsAt: null, currentPlayerIndex: 0 });
     expect(r.events).toEqual([{ type: 'game_started' }]);
   });
 
+  describe('the opening roll-off', () => {
+    const seatOf = (r: ReturnType<typeof startGame>) => r.state.players[r.state.currentPlayerIndex]!.id;
+
+    it('gives the first turn to the highest roller, whoever joined first', () => {
+      const s = room(3);
+      // P0 rolls 1+2, P1 rolls 6+5, P2 rolls 3+3
+      const r = startGame(s, fixedDice(1, 2, 6, 5, 3, 3));
+      expect(r.state.currentPlayerIndex).toBe(1);
+      expect(r.events).toEqual([
+        { type: 'game_started' },
+        {
+          type: 'turn_order_decided',
+          firstPlayerId: s.players[1]!.id,
+          rounds: [[
+            { playerId: s.players[0]!.id, dice: [1, 2] },
+            { playerId: s.players[1]!.id, dice: [6, 5] },
+            { playerId: s.players[2]!.id, dice: [3, 3] },
+          ]],
+        },
+      ]);
+    });
+
+    it('keeps the seating order: play goes round from the winner', () => {
+      const s = startGame(room(3), fixedDice(1, 1, 1, 1, 6, 6)).state;
+      expect(s.players.map((p) => p.name)).toEqual(['P0', 'P1', 'P2']);
+      expect(s.currentPlayerIndex).toBe(2);
+    });
+
+    it('re-rolls a tie among only the tied players', () => {
+      const s = room(3);
+      // Round 1: P0 4+4, P1 2+2, P2 5+3 (a tie of 8 between P0 and P2). Round 2: P0 1+1, P2 2+1.
+      const r = startGame(s, fixedDice(4, 4, 2, 2, 5, 3, 1, 1, 2, 1));
+      expect(seatOf(r)).toBe(s.players[2]!.id);
+      const event = r.events[1] as Extract<(typeof r.events)[number], { type: 'turn_order_decided' }>;
+      expect(event.rounds).toHaveLength(2);
+      expect(event.rounds[1]!.map((x) => x.playerId)).toEqual([s.players[0]!.id, s.players[2]!.id]);
+    });
+
+    it('is skipped, with no event, when the option is off: the first joiner goes first', () => {
+      const r = startGame(room(3, { rollOffForFirstTurn: false }), fixedDice());
+      expect(r.state.currentPlayerIndex).toBe(0);
+      expect(r.events).toEqual([{ type: 'game_started' }]);
+    });
+
+    it('is fair: over many seeded games every seat goes first sometimes', () => {
+      const firsts = [0, 0, 0, 0];
+      for (let seed = 1; seed <= 400; seed++) firsts[startGame(room(4), seededRandom(seed)).state.currentPlayerIndex]!++;
+      for (const n of firsts) expect(n).toBeGreaterThan(60);
+    });
+  });
+
   it('needs two players and a lobby', () => {
     expect(() => startGame(room(1))).toThrowError(EngineError);
-    expect(() => startGame(startGame(room(2), fixedDice()).state)).toThrowError(/already started/);
+    expect(() => startGame(startGame(room(2, { rollOffForFirstTurn: false }), fixedDice()).state)).toThrowError(/already started/);
   });
 
   it('cannot be started by hand in a room that starts itself', () => {

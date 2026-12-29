@@ -72,6 +72,8 @@ export interface GameOptions {
   forfeitAfterTimeouts: number;
   /** How long a trade proposal stays open before it lapses. 0 = until answered or withdrawn. */
   tradeSeconds: number;
+  /** Players roll two dice at the start and the highest total moves first (official rules). When false, the first player to join goes first. */
+  rollOffForFirstTurn: boolean;
 }
 
 export interface GameState {
@@ -261,6 +263,8 @@ export type ActionType = Action['type'];
 
 export type GameEvent =
   | { type: 'game_started' }
+  /** One entry per round of the roll-off; a tie sends only the tied players into the next round. */
+  | { type: 'turn_order_decided'; rounds: { playerId: PlayerId; dice: [number, number] }[][]; firstPlayerId: PlayerId }
   | { type: 'dice_rolled'; playerId: PlayerId; dice: [number, number]; isDouble: boolean }
   | { type: 'player_moved'; playerId: PlayerId; from: number; to: number }
   | { type: 'passed_go'; playerId: PlayerId; amount: Money }

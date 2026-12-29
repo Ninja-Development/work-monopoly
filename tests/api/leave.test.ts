@@ -110,7 +110,7 @@ describe('leaving a game: ask, then confirm', () => {
 describe('leaving a game in progress', () => {
   async function started() {
     const ctx = setup();
-    const id = (await newGame(ctx.app)).state.id as string;
+    const id = (await newGame(ctx.app, { rollOffForFirstTurn: false })).state.id as string;
     const ann = await joinAs(ctx.app, id, 'Ann', 'dog');
     const bob = await joinAs(ctx.app, id, 'Bob', 'car');
     const cy = await joinAs(ctx.app, id, 'Cy', 'hat');

@@ -25,7 +25,7 @@ export async function registerPlayer(app: App, name = `Player${++counter}`): Pro
 
 /** A room that starts the moment its second player joins (no 30-second wait). */
 /** No time limits on turns, so tests about other things aren't disturbed by the clock. */
-export const NO_CLOCK = { turnSeconds: 0, debtSeconds: 0 } as const;
+export const NO_CLOCK = { turnSeconds: 0, debtSeconds: 0, rollOffForFirstTurn: false } as const;
 export const FAST = { startCountdownSeconds: 0, maxPlayers: 2, ...NO_CLOCK } as const;
 
 /** Creates a game as a throwaway registered host (who does not join it). Returns the response body. */

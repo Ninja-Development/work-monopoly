@@ -6,7 +6,7 @@ import { newGame, registerPlayer, viewGame, world, type Registered } from './hel
 /** Ann and Bob in a started game with only the trade timer on, and a controllable clock. */
 async function table(options: object = {}, repo = new InMemoryGameRepository()) {
   const w = world(repo, 1_000_000, fixedDice(1, 2));
-  const id = (await newGame(w.app, { startCountdownSeconds: 0, maxPlayers: 2, turnSeconds: 0, debtSeconds: 0, ...options })).state.id as string;
+  const id = (await newGame(w.app, { startCountdownSeconds: 0, maxPlayers: 2, turnSeconds: 0, rollOffForFirstTurn: false, debtSeconds: 0, ...options })).state.id as string;
   const [ann, bob] = [await registerPlayer(w.app, 'Ann'), await registerPlayer(w.app, 'Bob')];
   await w.join(id, ann);
   await w.join(id, bob);

@@ -1,7 +1,7 @@
 import { addPlayer, applyAction, createGame, type DeckName, type GameState, type RandomSource } from '../src/engine/index.js';
 
 /** Engine tests use manual-start tables with room for everyone; rooms' auto-start is tested separately. */
-export const TABLE = { autoStart: false, maxPlayers: 8 } as const;
+export const TABLE = { autoStart: false, maxPlayers: 8, rollOffForFirstTurn: false } as const;
 
 /** Dice that return the given values in order (two per roll). */
 export function fixedDice(...values: number[]): RandomSource {
