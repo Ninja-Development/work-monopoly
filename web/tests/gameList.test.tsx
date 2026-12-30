@@ -5,7 +5,7 @@ import type { GameSummary } from '../src/types';
 import type { LiveGames } from '../src/useLiveGames';
 
 const game = (id: string, names: string[], extra: Partial<GameSummary> = {}): GameSummary => ({
-  id, phase: 'awaiting_roll', currentPlayerId: `${id}-0`, eventSeq: 10,
+  id, phase: 'awaiting_roll', currentPlayerId: `${id}-0`, eventSeq: 10, sandbox: false,
   players: names.map((name, i) => ({ id: `${id}-${i}`, name, token: ['dog', 'car', 'hat', 'boot'][i]!, cash: 1500, bankrupt: false, left: false })),
   ...extra,
 });

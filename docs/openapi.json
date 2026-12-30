@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Work Monopoly Engine API",
+    "title": "Monopoly Engine API",
     "version": "0.1.0",
     "description": "A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\nRegister first (`POST /api/v1/register`) to receive a token, then send it as `Authorization: Bearer <token>` on every other request. Errors always have the shape `{ \"error\": { \"code\", \"message\" } }`. Actions on one game are serialised, so concurrent requests never interleave.\n\nTokens expire after a period without use (30 days by default) and every request pushes the expiry forward; `POST /api/v1/me/token` swaps a token for a new one. Requests are rate limited per player (and registration and bad credentials per address). Limited endpoints send `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) headers, and a refused request gets 429 with `Retry-After`."
   },
@@ -206,7 +206,7 @@
     "/api/v1/leaderboard": {
       "get": {
         "summary": "The leaderboard",
-        "description": "Players ranked by points over finished games: 4 for 1st, 3 for 2nd, 2 for 3rd and 0 for last, whatever the number of players (so 2nd in a two-player game earns nothing). Ties on points are broken by wins, then by fewer games. One row per player id, so a player can never appear twice. Only games played to the end count: a game that is deleted before it finishes scores nothing.",
+        "description": "Players ranked by points over finished games: 4 for 1st, 3 for 2nd, 2 for 3rd and 0 for last, whatever the number of players (so 2nd in a two-player game earns nothing). Ties on points are broken by wins, then by fewer games. One row per player id, so a player can never appear twice. Only games played to the end count: a game that is deleted before it finishes scores nothing. By default only real games count; `scope=sandbox` ranks the practice games against bots and `scope=all` both.",
         "tags": [
           "Players"
         ],
@@ -232,6 +232,20 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "real",
+              "type": "string",
+              "enum": [
+                "real",
+                "sandbox",
+                "all"
+              ]
             }
           }
         ],
@@ -362,7 +376,7 @@
     "/api/v1/games": {
       "post": {
         "summary": "Create a room",
-        "description": "A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules).",
+        "description": "A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules). Set `sandbox: true` to make a practice room for testing a client against bots (optionally `bots`: how many); without it the game is a real tournament game.",
         "tags": [
           "Games"
         ],
@@ -428,6 +442,14 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 600
+                  },
+                  "sandbox": {
+                    "type": "boolean"
+                  },
+                  "bots": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
                   }
                 }
               }
@@ -4092,9 +4114,19 @@
               "debtSeconds",
               "forfeitAfterTimeouts",
               "tradeSeconds",
-              "rollOffForFirstTurn"
+              "rollOffForFirstTurn",
+              "sandbox",
+              "bots"
             ],
             "properties": {
+              "sandbox": {
+                "type": "boolean",
+                "description": "A practice room for testing a client against bots. False (the default) means a real, tournament game. Sandbox results are tagged and stay off the main leaderboard (see `scope` on GET /leaderboard). A sandbox room is listed and watchable like any other, but quick-join never matches a stranger into it."
+              },
+              "bots": {
+                "type": "integer",
+                "description": "Seats the engine fills with bots: 0 unless `sandbox`, then 1 to maxPlayers - 1 (default: every seat but the creator's)."
+              },
               "rollOffForFirstTurn": {
                 "type": "boolean",
                 "description": "Everyone rolls at the start and the highest total goes first (a `turn_order_decided` event reports it). When false the first player to join goes first."
@@ -6265,7 +6297,8 @@
           "maxPlayers",
           "startsAt",
           "secondsUntilStart",
-          "status"
+          "status",
+          "sandbox"
         ],
         "properties": {
           "id": {
@@ -6325,6 +6358,10 @@
               "starting"
             ],
             "description": "\"starting\" means a countdown is running; another joiner restarts it."
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "A practice room against bots. Every room is listed, but quick-join never matches you into a sandbox room; you can still join one by id."
           }
         }
       },
@@ -6335,6 +6372,7 @@
           "phase",
           "currentPlayerId",
           "eventSeq",
+          "sandbox",
           "players"
         ],
         "properties": {
@@ -6360,6 +6398,10 @@
           "eventSeq": {
             "type": "integer",
             "description": "Events so far: a rough measure of how far along the game is."
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "A practice game against bots rather than a real (tournament) game."
           },
           "players": {
             "type": "array",

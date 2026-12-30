@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_OPTIONS } from '../engine/data/options.js';
 
 /** Request schemas. Shared by the route handlers and the OpenAPI generator, so the spec cannot drift. */
 export const createBody = z
@@ -22,6 +23,15 @@ export const createBody = z
     rollOffForFirstTurn: z.boolean().optional(),
     /** Seconds the room waits after a player joins before starting. 0 starts as soon as two have joined. Default 30. */
     startCountdownSeconds: z.number().int().min(0).max(600).optional(),
+    /** A practice room to test a client against bots. Default false: a real (tournament) game. */
+    sandbox: z.boolean().optional(),
+    /** Bot seats in a sandbox room, 1 to maxPlayers - 1. Default: every seat but yours. Only with sandbox. */
+    bots: z.number().int().min(1).max(7).optional(),
+  })
+  .superRefine((o, ctx) => {
+    if (o.bots !== undefined && !o.sandbox) ctx.addIssue({ code: 'custom', path: ['bots'], message: 'bots can only be asked for in a sandbox room (set sandbox: true)' });
+    // The room must keep a seat for the person who created it
+    if (o.bots !== undefined && o.bots > (o.maxPlayers ?? DEFAULT_OPTIONS.maxPlayers) - 1) ctx.addIssue({ code: 'custom', path: ['bots'], message: 'bots must leave a seat free for you: at most maxPlayers - 1' });
   })
   .default({});
 /** The only requirement to register is a name; uniqueness is checked by the store (case-insensitively). */
@@ -32,6 +42,8 @@ export const joinBody = z.object({ piece: z.string().trim().min(1).max(20) });
 export const leaderboardQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
+  /** Which games count: real (tournament) games only, sandbox games only, or both. Default real. */
+  scope: z.enum(['real', 'sandbox', 'all']).default('real'),
 });
 
 /** Query for the polling event feed. Query strings arrive as text, so numbers are coerced. */

@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -144,6 +145,53 @@ describe('leaderboard on disk', () => {
       expect(total).toBe(3);
       expect(entries.map((e) => [e.name, e.points, e.games, e.wins])).toEqual([['A', 7, 2, 1], ['B', 7, 2, 1], ['C', 0, 2, 0]]);
       await third.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.each(backends)('leaderboard scope: %s', (_name, make) => {
+  const sandboxGame = (id: string, order: string[]): GameState => {
+    const g = finished(id, order);
+    return { ...g, options: { ...g.options, sandbox: true, bots: 1 } };
+  };
+
+  it('counts real games and sandbox games apart', async () => {
+    const repo = make(() => T0);
+    await repo.save(finished('real', ['a', 'b']));
+    await repo.save(sandboxGame('practice', ['b', 'a']));
+    expect((await repo.leaderboard(10, 0)).entries.map((e) => [e.name, e.points])).toEqual([['A', 4], ['B', 0]]);
+    expect((await repo.leaderboard(10, 0, 'real')).total).toBe(2);
+    expect((await repo.leaderboard(10, 0, 'sandbox')).entries.map((e) => [e.name, e.points])).toEqual([['B', 4], ['A', 0]]);
+    expect((await repo.leaderboard(10, 0, 'all')).entries.map((e) => [e.name, e.points])).toEqual([['A', 4], ['B', 4]]);
+    expect(await repo.leaderboardEntry('b', 'sandbox')).toMatchObject({ points: 4, rank: 1 });
+    expect(await repo.leaderboardEntry('b')).toMatchObject({ points: 0 });
+  });
+
+  it('has no real row for a player who has only played sandbox games', async () => {
+    const repo = make(() => T0);
+    await repo.save(sandboxGame('practice', ['a', 'b']));
+    expect(await repo.leaderboardEntry('a')).toBeUndefined();
+    expect((await repo.leaderboard(10, 0)).total).toBe(0);
+  });
+});
+
+describe('upgrading an older database', () => {
+  it('treats results recorded before the sandbox option existed as real games', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lb-up-'));
+    const path = join(dir, 'm.db');
+    try {
+      const old = new SqliteGameRepository(path);
+      await old.save(finished('g', ['a', 'b']));
+      await old.close();
+      const raw = new DatabaseSync(path);
+      raw.exec('ALTER TABLE game_results DROP COLUMN sandbox; PRAGMA user_version = 6;'); // what a v6 file looks like
+      raw.close();
+      const upgraded = new SqliteGameRepository(path);
+      expect((await upgraded.leaderboard(10, 0)).entries.map((e) => [e.name, e.points])).toEqual([['A', 4], ['B', 0]]);
+      expect((await upgraded.leaderboard(10, 0, 'sandbox')).total).toBe(0);
+      await upgraded.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

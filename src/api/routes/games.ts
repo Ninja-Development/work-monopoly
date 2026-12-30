@@ -48,8 +48,8 @@ export function registerGameRoutes(app: FastifyInstance, svc: GameService, limit
 function registerSecuredRoutes(app: FastifyInstance, svc: GameService) {
   app.get('/api/v1/me', async (req) => svc.me(req.player));
   app.get('/api/v1/leaderboard', async (req) => {
-    const { limit, offset } = leaderboardQuery.parse(req.query);
-    return svc.leaderboard(req.player, limit, offset);
+    const { limit, offset, scope } = leaderboardQuery.parse(req.query);
+    return svc.leaderboard(req.player, limit, offset, scope);
   });
   app.post('/api/v1/me/token', async (req) => svc.rotateToken(req.player));
 

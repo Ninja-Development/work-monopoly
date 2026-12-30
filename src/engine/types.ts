@@ -74,6 +74,14 @@ export interface GameOptions {
   tradeSeconds: number;
   /** Players roll two dice at the start and the highest total moves first (official rules). When false, the first player to join goes first. */
   rollOffForFirstTurn: boolean;
+  /**
+   * A practice room: it is for testing a client against bots, not a tournament game. Its results are
+   * tagged and kept off the main leaderboard, and it is not offered by quick-join or the room list.
+   * Without it the game is a real (tournament) game.
+   */
+  sandbox: boolean;
+  /** How many seats the engine fills with bots. Only a sandbox room has any (0 otherwise). */
+  bots: number;
 }
 
 export interface GameState {

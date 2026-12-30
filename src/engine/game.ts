@@ -34,10 +34,13 @@ import { currentPlayer, debtOf, getPlayer } from './state.js';
 import type { Action, ActionResult, ActionType, GameOptions, GameState, Player } from './types.js';
 
 export function createGame(options: Partial<GameOptions> = {}, id: string = randomUUID()): GameState {
+  const merged = { ...DEFAULT_OPTIONS, ...options };
+  // A sandbox room that does not say how many bots fills every seat but the creator's. Bots exist only in sandbox rooms.
+  const bots = merged.sandbox ? (options.bots ?? merged.maxPlayers - 1) : 0;
   return {
     id,
     phase: 'lobby',
-    options: { ...DEFAULT_OPTIONS, ...options },
+    options: { ...merged, bots },
     players: [],
     currentPlayerIndex: 0,
     properties: BOARD.filter(isOwnable).map((s) => ({ spaceIndex: s.index, ownerId: null, mortgaged: false, buildings: 0 })),

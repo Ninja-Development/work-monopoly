@@ -1,3 +1,4 @@
+import type { LeaderboardScope } from './leaderboard.js';
 import { randomUUID } from 'node:crypto';
 import {
   EngineError,
@@ -69,6 +70,8 @@ export interface RoomSummary {
   startsAt: number | null;
   secondsUntilStart: number | null;
   status: 'waiting_for_players' | 'starting';
+  /** A practice room against bots. It is listed like any other, but quick-join never puts a stranger in it. */
+  sandbox: boolean;
 }
 
 /** A game being played, as listed to people who want to watch it. */
@@ -79,6 +82,8 @@ export interface GameSummary {
   currentPlayerId: string;
   /** How many events the game has produced so far: a rough measure of how far along it is. */
   eventSeq: number;
+  /** A practice game against bots rather than a real (tournament) game. */
+  sandbox: boolean;
   players: { id: string; name: string; token: string; cash: number; bankrupt: boolean; left: boolean }[];
 }
 
@@ -419,6 +424,7 @@ export class GameService {
         phase: game.phase,
         currentPlayerId: game.players[game.currentPlayerIndex]?.id ?? '',
         eventSeq: game.eventSeq,
+        sandbox: game.options.sandbox,
         players: game.players.map((p) => ({ id: p.id, name: p.name, token: p.token, cash: p.cash, bankrupt: p.bankrupt, left: p.left })),
       });
     }
@@ -442,6 +448,7 @@ export class GameService {
         startsAt: game.startsAt,
         secondsUntilStart: game.startsAt === null ? null : Math.max(0, Math.ceil((game.startsAt - now) / 1000)),
         status: game.startsAt === null ? 'waiting_for_players' : 'starting',
+        sandbox: game.options.sandbox,
       });
     }
     return rooms.map((room, i) => ({ room, i })).sort((a, b) => b.room.playerCount - a.room.playerCount || a.i - b.i).map((x) => x.room);
@@ -494,8 +501,8 @@ export class GameService {
   }
 
   /** A page of the leaderboard, plus the caller's own row (null until they have finished a game). */
-  async leaderboard(player: RegisteredPlayer, limit: number, offset: number) {
-    const [{ entries, total }, you] = await Promise.all([this.repo.leaderboard(limit, offset), this.repo.leaderboardEntry(player.id)]);
+  async leaderboard(player: RegisteredPlayer, limit: number, offset: number, scope: LeaderboardScope = 'real') {
+    const [{ entries, total }, you] = await Promise.all([this.repo.leaderboard(limit, offset, scope), this.repo.leaderboardEntry(player.id, scope)]);
     return { entries, total, you: you ?? null };
   }
 
@@ -542,7 +549,8 @@ export class GameService {
   async quickJoin(player: RegisteredPlayer, piece: string, newRoomOptions: Partial<GameOptions> = {}) {
     return this.withLock('quick-join', () =>
       this.withLock(`player:${player.id}`, async () => {
-        for (const room of await this.rooms()) {
+        // Every room is listed, but a sandbox room is somebody's test bench: a stranger is never matched into it
+        for (const room of (await this.rooms()).filter((r) => !r.sandbox)) {
           try {
             return { roomCreated: false, ...(await this.joinLocked(room.id, player, piece)) };
           } catch (e) {

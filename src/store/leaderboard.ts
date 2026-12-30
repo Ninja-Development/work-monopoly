@@ -22,6 +22,16 @@ export interface GameResult {
   players: number;
   points: number;
   finishedAt: number;
+  /** Played in a sandbox room (against bots) rather than as a real game. */
+  sandbox: boolean;
+}
+
+/** Which results a leaderboard adds up: real (tournament) games, sandbox games, or both. */
+export type LeaderboardScope = 'real' | 'sandbox' | 'all';
+
+/** Whether a result belongs in the scope. */
+export function inScope(result: Pick<GameResult, 'sandbox'>, scope: LeaderboardScope): boolean {
+  return scope === 'all' || (scope === 'sandbox') === result.sandbox;
 }
 
 /**

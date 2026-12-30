@@ -99,6 +99,8 @@ export interface GameSummary {
   phase: GamePhase;
   currentPlayerId: string;
   eventSeq: number;
+  /** A practice game against bots rather than a real (tournament) game. */
+  sandbox: boolean;
   players: { id: string; name: string; token: string; cash: number; bankrupt: boolean; left: boolean }[];
 }
 

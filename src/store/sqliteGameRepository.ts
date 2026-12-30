@@ -3,10 +3,10 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
 import { hashToken, nameKey, type AuthenticatedPlayer, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
-import type { LeaderboardEntry } from './leaderboard.js';
+import type { LeaderboardEntry, LeaderboardScope } from './leaderboard.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 /**
  * Stores each game as one JSON document, which keeps the engine's state shape free to evolve
@@ -105,6 +105,10 @@ export class SqliteGameRepository implements GameRepository {
         CREATE INDEX game_results_player ON game_results(player_id);
       `);
     }
+    if (current < 7) {
+      // Results of games played before this existed were all real games.
+      this.db.exec('ALTER TABLE game_results ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0');
+    }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 
@@ -127,8 +131,8 @@ export class SqliteGameRepository implements GameRepository {
       }
       if (state.phase === 'finished' && state.placements.length > 0) {
         // Once per game: a second save of a finished game must not count it twice.
-        const record = this.db.prepare('INSERT OR IGNORE INTO game_results (game_id, player_id, name, place, players, points, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        for (const p of state.placements) record.run(state.id, p.playerId, p.name, p.place, state.placements.length, p.points, this.clock());
+        const record = this.db.prepare('INSERT OR IGNORE INTO game_results (game_id, player_id, name, place, players, points, finished_at, sandbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        for (const p of state.placements) record.run(state.id, p.playerId, p.name, p.place, state.placements.length, p.points, this.clock(), state.options.sandbox ? 1 : 0);
       }
       if (events.length > 0) {
         const insert = this.db.prepare('INSERT INTO game_events (game_id, seq, at, type, data) VALUES (?, ?, ?, ?, ?)');
@@ -169,26 +173,29 @@ export class SqliteGameRepository implements GameRepository {
     this.db.prepare('UPDATE players SET token_hash = ?, token_expires_at = ? WHERE id = ?').run(hashToken(token), expiresAt, playerId);
   }
 
-  /** Totals per player with their rank, best first (the same order as rankEntries). */
-  private static readonly STANDINGS = `
+  /** Totals per player with their rank, best first (the same order as rankEntries), over the results in `scope`. */
+  private static standings(scope: LeaderboardScope): string {
+    const where = scope === 'all' ? '' : `WHERE sandbox = ${scope === 'sandbox' ? 1 : 0}`;
+    return `
     WITH totals AS (
       SELECT player_id, MAX(name) AS name, SUM(points) AS points, COUNT(*) AS games, SUM(place = 1) AS wins
-      FROM game_results GROUP BY player_id
+      FROM game_results ${where} GROUP BY player_id
     )
     SELECT RANK() OVER (ORDER BY points DESC, wins DESC, games ASC) AS rank, player_id, name, points, games, wins FROM totals`;
+  }
 
   private entry = (r: { rank: number; player_id: string; name: string; points: number; games: number; wins: number }): LeaderboardEntry => ({
     rank: Number(r.rank), playerId: r.player_id, name: r.name, points: Number(r.points), games: Number(r.games), wins: Number(r.wins),
   });
 
-  async leaderboard(limit: number, offset: number) {
-    const rows = this.db.prepare(`${SqliteGameRepository.STANDINGS} ORDER BY rank, player_id LIMIT ? OFFSET ?`).all(limit, offset) as Parameters<typeof this.entry>[0][];
-    const { n } = this.db.prepare('SELECT COUNT(DISTINCT player_id) AS n FROM game_results').get() as { n: number };
+  async leaderboard(limit: number, offset: number, scope: LeaderboardScope = 'real') {
+    const rows = this.db.prepare(`${SqliteGameRepository.standings(scope)} ORDER BY rank, player_id LIMIT ? OFFSET ?`).all(limit, offset) as Parameters<typeof this.entry>[0][];
+    const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM (${SqliteGameRepository.standings(scope)})`).get() as { n: number };
     return { entries: rows.map(this.entry), total: Number(n) };
   }
 
-  async leaderboardEntry(playerId: string) {
-    const row = this.db.prepare(`SELECT * FROM (${SqliteGameRepository.STANDINGS}) WHERE player_id = ?`).get(playerId) as Parameters<typeof this.entry>[0] | undefined;
+  async leaderboardEntry(playerId: string, scope: LeaderboardScope = 'real') {
+    const row = this.db.prepare(`SELECT * FROM (${SqliteGameRepository.standings(scope)}) WHERE player_id = ?`).get(playerId) as Parameters<typeof this.entry>[0] | undefined;
     return row ? this.entry(row) : undefined;
   }
 

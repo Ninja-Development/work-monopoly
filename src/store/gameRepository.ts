@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
-import { rankEntries, totals, type GameResult, type LeaderboardEntry } from './leaderboard.js';
+import { inScope, rankEntries, totals, type GameResult, type LeaderboardEntry, type LeaderboardScope } from './leaderboard.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
 /** One entry of a game's event feed. `seq` counts 1, 2, 3 ... within the game and never repeats. */
@@ -55,9 +55,9 @@ export interface GameRepository {
    * The leaderboard, best first. It is built from the results of finished games, which are written in
    * the same step as the game's final save and kept when the game is cleaned up.
    */
-  leaderboard(limit: number, offset: number): Promise<{ entries: LeaderboardEntry[]; total: number }>;
+  leaderboard(limit: number, offset: number, scope?: LeaderboardScope): Promise<{ entries: LeaderboardEntry[]; total: number }>;
   /** One player's row (with their rank), or undefined if they have not finished a game. */
-  leaderboardEntry(playerId: string): Promise<LeaderboardEntry | undefined>;
+  leaderboardEntry(playerId: string, scope?: LeaderboardScope): Promise<LeaderboardEntry | undefined>;
   /**
    * Deletes what the policy says is no longer wanted, judged by when each game last changed. Deleting
    * a game removes its events and seats too, so its players are free to join another game.
@@ -98,7 +98,7 @@ export class InMemoryGameRepository implements GameRepository {
       const at = this.clock();
       this.results.set(
         state.id,
-        state.placements.map((p) => ({ gameId: state.id, playerId: p.playerId, name: p.name, place: p.place, players: state.placements.length, points: p.points, finishedAt: at })),
+        state.placements.map((p) => ({ gameId: state.id, playerId: p.playerId, name: p.name, place: p.place, players: state.placements.length, points: p.points, finishedAt: at, sandbox: state.options.sandbox })),
       );
     }
     if (events.length > 0) this.events.set(state.id, [...(this.events.get(state.id) ?? []), ...events]);
@@ -138,20 +138,20 @@ export class InMemoryGameRepository implements GameRepository {
     this.expiry.set(playerId, expiresAt);
   }
 
-  private standings(): LeaderboardEntry[] {
+  private standings(scope: LeaderboardScope): LeaderboardEntry[] {
     const byPlayer = new Map<string, GameResult[]>();
-    for (const list of this.results.values()) for (const r of list) byPlayer.set(r.playerId, [...(byPlayer.get(r.playerId) ?? []), r]);
+    for (const list of this.results.values()) for (const r of list.filter((x) => inScope(x, scope))) byPlayer.set(r.playerId, [...(byPlayer.get(r.playerId) ?? []), r]);
     const rows = [...byPlayer.values()].map((rs) => totals(rs.sort((a, b) => a.finishedAt - b.finishedAt))!);
     return rankEntries(rows);
   }
 
-  async leaderboard(limit: number, offset: number) {
-    const all = this.standings();
+  async leaderboard(limit: number, offset: number, scope: LeaderboardScope = 'real') {
+    const all = this.standings(scope);
     return { entries: all.slice(offset, offset + limit), total: all.length };
   }
 
-  async leaderboardEntry(playerId: string) {
-    return this.standings().find((e) => e.playerId === playerId);
+  async leaderboardEntry(playerId: string, scope: LeaderboardScope = 'real') {
+    return this.standings(scope).find((e) => e.playerId === playerId);
   }
 
   async gameIdsInPhase(phase: GamePhase) {

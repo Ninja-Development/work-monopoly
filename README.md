@@ -26,7 +26,7 @@ npm run build && npm start
    - `GET /api/v1/games` lists games being played (started, not finished), oldest first: players, whose turn, phase. It is how a client finds a game to watch
    - `GET /api/v1/rooms` lists open rooms (not empty, full or started), fullest first
    - `POST /api/v1/rooms/quick-join` `{piece}` joins the fullest open room, or creates one if none is open
-   - `POST /api/v1/games` creates a room (optional `maxPlayers` 2-4, `startCountdownSeconds` 0-600, plus house rules); join it with the call below
+   - `POST /api/v1/games` creates a room (optional `maxPlayers` 2-4, `startCountdownSeconds` 0-600, plus house rules; `sandbox: true` makes a practice room for testing against bots, optionally with `bots`: how many, and without it the game is a real tournament game); join it with the call below
    Then:
 1. `POST /api/v1/games` → create (returns game id)
 2. `POST /api/v1/games/:id/players` `{piece}` → join under your registered name and id. You can hold one seat per game and be in only one unfinished game at a time (409 `ALREADY_IN_GAME`); a finished game or going bankrupt frees you
@@ -74,7 +74,7 @@ Games, registered players and rosters are stored in SQLite using Node's built-in
 ## Leaderboard
 Points are awarded when a game finishes: **4** for 1st, **3** for 2nd, **2** for 3rd and **0 for last place, whatever the number of players**. So 2nd in a four-player game earns 3, but 2nd in a two-player game is last and earns nothing; in a three-player game the places pay 4, 3, 0.
 - **Places.** The survivor is 1st. Everyone else is ranked by how late they went out (bankrupt, left or timed out all count the same), so the last player eliminated is 2nd. The finished game's `state.placements` and its `game_over` event list each player's place and points. Only players seated when the game started count, and only games played to the end score: a game deleted before it finishes scores nothing.
-- **`GET /api/v1/leaderboard?limit=20&offset=0`** (token needed) returns `{entries, total, you}`. Each entry has `rank`, `playerId`, `name`, `points`, `games` and `wins`. There is one row per player id, so nobody appears twice, even if two players ever shared a name. `you` is your own row wherever you rank (null until you finish a game). Order is points, then wins, then fewer games; players level on all three share a rank (1, 1, 3).
+- **`GET /api/v1/leaderboard?limit=20&offset=0`** (token needed) returns `{entries, total, you}`. Each entry has `rank`, `playerId`, `name`, `points`, `games` and `wins`. There is one row per player id, so nobody appears twice, even if two players ever shared a name. `you` is your own row wherever you rank (null until you finish a game). Order is points, then wins, then fewer games; players level on all three share a rank (1, 1, 3). Only real (tournament) games count by default; `scope=sandbox` ranks practice games against bots and `scope=all` adds both.
 - **Storage.** Results are written in the same transaction as the game's final save (SQLite table `game_results`, schema v6, one row per player per game, written once). They are kept when the finished game is cleaned up, and when a lapsed registration is deleted. Games finished before this feature have no recorded order, so they are not scored.
 
 ## Security
