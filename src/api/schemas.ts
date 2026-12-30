@@ -73,3 +73,9 @@ export const tradeBody = z.object({ toPlayerId: z.string().min(1), give: assets,
 // Optional body for answering a trade or paying a debt: the mortgaged properties to lift immediately.
 export const liftBody = z.object({ unmortgage: spaceList }).optional();
 export const tradeParams = z.object({ id: z.string().min(1), tradeId: z.string().min(1) });
+
+// ---- Organiser (admin) requests ----
+export const adminLoginBody = z.object({ password: z.string().min(1).max(200) });
+export const adminClearBody = z.object({ scope: z.enum(['real', 'sandbox', 'all']) });
+export const adminRemovePlayerBody = z.object({ ban: z.boolean().default(false) });
+export const adminUnbanBody = z.object({ name: z.string().trim().min(1).max(40) });

@@ -10,10 +10,13 @@ export interface ErrorInfo {
 export const ERRORS: ErrorInfo[] = [
   { code: 'VALIDATION_ERROR', status: 400, meaning: 'The body or query string is malformed or out of range. The message names the field.' },
   { code: 'NOT_REGISTERED', status: 401, meaning: 'No token, or one the engine does not know. Register first.' },
+  { code: 'NOT_ADMIN', status: 401, meaning: 'Admin endpoints only: the admin token is missing or expired, or the password was wrong. Not used by players.' },
   { code: 'TOKEN_EXPIRED', status: 401, meaning: 'The token went unused for too long. Register again.' },
   { code: 'PLAYER_NOT_FOUND', status: 401, meaning: 'The player id is not known to the engine.' },
+  { code: 'NAME_BANNED', status: 403, meaning: 'The tournament organiser has banned that name from registering.' },
   { code: 'NOT_IN_GAME', status: 403, meaning: 'You are registered but have not joined this game. (You can still read it.)' },
   { code: 'GAME_NOT_FOUND', status: 404, meaning: 'No game has that id, or it has been cleaned up.' },
+  { code: 'UNKNOWN_PLAYER', status: 404, meaning: 'Admin endpoints only: no registered player has that id. Not used by players.' },
   { code: 'TRADE_NOT_FOUND', status: 404, meaning: 'No open trade has that id. It may have been answered, withdrawn or expired.' },
   { code: 'NOT_YOUR_TURN', status: 409, meaning: 'The action belongs to the player whose turn it is, and that is not you.' },
   { code: 'NAME_TAKEN', status: 409, meaning: 'Another player already registered that name (case and spacing are ignored).' },

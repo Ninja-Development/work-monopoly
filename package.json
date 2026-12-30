@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "serve": "node scripts/supervise.mjs node --import tsx src/index.ts",
+    "serve:prod": "node scripts/supervise.mjs node dist/index.js",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",

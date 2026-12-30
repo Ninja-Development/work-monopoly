@@ -86,6 +86,8 @@ export const EVENT_SPECS: { [K in EventType]: EventSpec<K> } = {
   trade_accepted: { description: 'The recipient accepted and the assets changed hands.', fields: { trade: { $ref: '#/components/schemas/Trade' } } },
   trade_rejected: { description: 'The recipient rejected a trade.', fields: { tradeId: str, byPlayerId: player('Who rejected it.') } },
   trade_cancelled: { description: 'A trade is no longer open: withdrawn by its proposer, no longer possible (the assets moved), or expired.', fields: { tradeId: str, reason: { enum: ['withdrawn', 'no_longer_valid', 'expired'] } } },
+  game_restarted: { description: 'The tournament organiser restarted the game: everyone who is still seated starts again from scratch with the starting cash, a fresh board and shuffled decks. Events from `game_started` follow. Discard what you knew of the old game.', fields: {} },
+  game_aborted: { description: 'The tournament organiser ended the game. It is `finished` with no winner and no placements, and nobody is scored.', fields: {} },
   turn_ended: { description: 'A player ended their turn.', fields: { playerId: player() } },
 };
 

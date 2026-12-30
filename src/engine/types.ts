@@ -341,7 +341,11 @@ export type GameEvent =
   | { type: 'trade_accepted'; trade: Trade }
   | { type: 'trade_rejected'; tradeId: string; byPlayerId: PlayerId }
   | { type: 'trade_cancelled'; tradeId: string; reason: 'withdrawn' | 'no_longer_valid' | 'expired' }
-  | { type: 'turn_ended'; playerId: PlayerId };
+  | { type: 'turn_ended'; playerId: PlayerId }
+  /** The organiser reset the game: same players, fresh board, and a new `game_started` follows. */
+  | { type: 'game_restarted' }
+  /** The organiser ended the game without a result. Nobody is scored. */
+  | { type: 'game_aborted' };
 
 export interface ActionResult {
   state: GameState;

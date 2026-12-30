@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/api/server.js';
 import { buildOpenApiDocument } from '../../src/api/openapi.js';
 import { registerGameRoutes } from '../../src/api/routes/games.js';
+import { registerAdminRoutes } from '../../src/api/routes/admin.js';
+import { AdminSessions } from '../../src/api/adminAuth.js';
 import { newGame } from './helpers.js';
 import type { GameService } from '../../src/store/gameService.js';
 
@@ -22,7 +24,9 @@ async function registeredRoutes(): Promise<string[]> {
   });
   app.get('/health', async () => ({}));
   app.get('/api/v1/openapi.json', async () => ({}));
-  registerGameRoutes(app, {} as GameService, new RateLimiter({ registerPerHour: 0, requestsPerMinute: 0, authFailuresPerMinute: 0 }));
+  const limiter = new RateLimiter({ registerPerHour: 0, requestsPerMinute: 0, authFailuresPerMinute: 0 });
+  registerGameRoutes(app, {} as GameService, limiter);
+  registerAdminRoutes(app, {} as GameService, limiter, new AdminSessions('x'), { startedAt: 0, now: Date.now });
   await app.ready(); // child plugin contexts register their routes on ready
   return [...found].sort();
 }

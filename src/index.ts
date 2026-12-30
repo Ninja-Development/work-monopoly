@@ -4,6 +4,10 @@ import { rateLimitsFromEnv, trustProxyFromEnv } from './api/rateLimit.js';
 import { retentionFromEnv } from './store/retention.js';
 import { tokenTtlFromEnv } from './store/tokens.js';
 import { SqliteGameRepository } from './store/sqliteGameRepository.js';
+import { DEFAULT_ADMIN_PASSWORD } from './api/adminAuth.js';
+
+/** The exit code that means "restart me": scripts/supervise.mjs starts the server again on it. */
+const RESTART_EXIT_CODE = 75;
 
 const port = Number(process.env.PORT ?? 3000);
 // Games survive restarts by default. STORAGE=memory is for throwaway runs; DATABASE_PATH moves the file.
@@ -17,7 +21,16 @@ const app = buildApp({
   rateLimits: rateLimitsFromEnv(),
   tokenTtlMs: tokenTtlFromEnv(),
   trustProxy: trustProxyFromEnv(),
+  adminPassword: process.env.ADMIN_PASSWORD ?? DEFAULT_ADMIN_PASSWORD,
+  // The dashboard's restart button: finish in-flight requests, close the database, then exit for the supervisor.
+  // Only offered under scripts/supervise.mjs (which sets SUPERVISED=1): otherwise nothing would start the server again.
+  // Under pm2, systemd or Docker, set SUPERVISED=1 yourself.
+  onRestart: process.env.SUPERVISED !== '1' ? undefined : () => {
+    app.log.info('restart requested from the admin dashboard');
+    void app.close().then(() => process.exit(RESTART_EXIT_CODE));
+  },
 });
+if (!process.env.ADMIN_PASSWORD) app.log.warn('ADMIN_PASSWORD is not set: the organiser dashboard uses the default password. Set ADMIN_PASSWORD for anything but a local run.');
 
 const shutdown = () => void app.close().then(() => process.exit(0));
 process.on('SIGINT', shutdown);

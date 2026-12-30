@@ -62,7 +62,7 @@ export function Guide() {
         <ul>
           <li>JSON over HTTP, versioned under <code>/api/v1</code>. Everything below is relative to that. The engine listens on port 3000 by default.</li>
           <li>Money is whole dollars (integers). Board spaces are numbered <code>0</code> (Go) to <code>39</code>, clockwise.</li>
-          <li>Every endpoint except <code>/register</code>, <code>/health</code> and <code>/openapi.json</code> needs <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+          <li>Every endpoint except <code>/register</code>, <code>/health</code> and <code>/openapi.json</code> needs <code>Authorization: Bearer &lt;token&gt;</code>. (The <code>Admin</code> endpoints in the reference are for the tournament organiser, not for bots: they need a separate admin token.)</li>
           <li>Requests to one game are handled one at a time, so two requests never interleave.</li>
           <li>The full machine-readable description is at <code>GET /api/v1/openapi.json</code> (OpenAPI 3.1). This page is built from it.</li>
         </ul>

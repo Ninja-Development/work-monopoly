@@ -30,6 +30,9 @@ ENGINE_URL=http://localhost:3011 npm run dev
 
 At most five demo games run at once. They stop when the server stops. The code is `demo/demoGames.ts`.
 
+## Organiser dashboard
+`http://localhost:5173/#/admin` asks for the organiser password (`ADMIN_PASSWORD` on the engine, default `monopoly`), then offers: restart, end or delete any game, remove or ban players, clear the leaderboard (tournament, sandbox or both) and restart the server. See the root README for what each command does and for running the engine under `npm run serve` so the restart button works. The page is not linked from the game list; go to the address directly.
+
 ## Leaderboard
 `http://localhost:5173/#/leaderboard` shows the all-time standings: points, wins, games, win rate and points per game, 25 to a page, refreshed every 20 seconds. The engine records every finished game in its database (`game_results`, kept even after the game itself is cleaned up and across restarts), so the totals accumulate for as long as the database does. With `STORAGE=memory` they last only until the engine stops. Demo games add their bots to the board. The bots have 30 fixed first names (`demo/roster.ts`); each registers once and is reused, so a name has one row however many demos it plays. Their tokens are kept in `demo/bots.json` (git-ignored), and a bot still seated in an unfinished game is skipped until the engine ends that game. To start the board afresh, delete the rows in the engine's `game_results` table (and `demo/bots.json` only if you also reset the engine's players).
 

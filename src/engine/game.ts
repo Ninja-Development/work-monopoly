@@ -100,6 +100,29 @@ export function startGame(state: GameState, random: RandomSource = systemRandom)
   };
 }
 
+/**
+ * An organiser's reset: the same players (those who have not left) sit down again at a fresh board with the
+ * starting cash, and the game begins again, roll-off included. The game keeps its id and its event numbering,
+ * so watchers and event feeds carry on. Not for finished games: their result is already recorded, and a
+ * second result for the same game would be dropped.
+ */
+export function restartGame(state: GameState, random: RandomSource = systemRandom): ActionResult {
+  if (state.phase === 'lobby' || state.phase === 'finished') throw new EngineError('INVALID_PHASE', state.phase === 'lobby' ? 'The game has not started yet' : 'A finished game cannot be restarted');
+  let fresh: GameState = { ...createGame(state.options, state.id), eventSeq: state.eventSeq };
+  for (const p of state.players.filter((x) => !x.left)) fresh = addPlayer(fresh, p.name, p.token, p.id).state;
+  const started = startGame(fresh, random); // throws NOT_ENOUGH_PLAYERS if too few remain
+  return { state: started.state, events: [{ type: 'game_restarted' }, ...started.events] };
+}
+
+/** An organiser's end of a game: finished, no winner, no placements, so nobody is scored. */
+export function abortGame(state: GameState): ActionResult {
+  if (state.phase === 'finished') throw new EngineError('INVALID_PHASE', 'The game is already over');
+  return {
+    state: { ...state, phase: 'finished', startsAt: null, auction: null, pendingAuctions: [], debts: [], trades: [], turnClock: null, winnerId: null, placements: [] },
+    events: [{ type: 'game_aborted' }],
+  };
+}
+
 /** `id` is the player's registered identity; tests may omit it to get a fresh one. */
 export function addPlayer(state: GameState, name: string, token: string, id: string = randomUUID()): { state: GameState; player: Player } {
   if (state.phase !== 'lobby') throw new EngineError('INVALID_PHASE', 'Players can only join before the game starts');

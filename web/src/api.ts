@@ -9,7 +9,7 @@ export class ApiError extends Error {
 
 const BASE = '/api/v1';
 
-async function call<T>(path: string, token: string | null, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function call<T>(path: string, token: string | null, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(BASE + path, {

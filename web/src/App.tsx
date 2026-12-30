@@ -12,6 +12,7 @@ import { useLiveGames } from './useLiveGames';
 import { useViewer } from './useViewer';
 import { Docs } from './docs/Docs';
 import { LeaderboardPage } from './Leaderboard';
+import { AdminPage } from './admin/Admin';
 import { parseRoute } from './route';
 import { useWalkers } from './useWalkers';
 
@@ -46,6 +47,7 @@ export function App() {
   const route = parseRoute(hash);
   if (route.page === 'docs') return <Docs anchor={route.anchor} />;
   if (route.page === 'leaderboard') return <LeaderboardPage />;
+  if (route.page === 'admin') return <AdminPage />;
   return <Watcher />;
 }
 

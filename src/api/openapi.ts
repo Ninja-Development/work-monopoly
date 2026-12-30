@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ActionType, EngineErrorCode, GamePhase } from '../engine/index.js';
 import { eventComponents } from './eventSchemas.js';
-import { leaderboardQuery, bidBody, confirmLeaveBody, createBody, eventsQuery, streamQuery, joinBody, liftBody, registerBody, spaceBody, tradeBody } from './schemas.js';
+import { adminClearBody, adminLoginBody, adminRemovePlayerBody, adminUnbanBody, leaderboardQuery, bidBody, confirmLeaveBody, createBody, eventsQuery, streamQuery, joinBody, liftBody, registerBody, spaceBody, tradeBody } from './schemas.js';
 
 /*
  * The OpenAPI document is built from the same Zod schemas the handlers validate with, so request
@@ -31,7 +31,7 @@ const ERROR_CODES = [
   'GAME_NOT_FOUND', 'PLAYER_NOT_FOUND', 'NOT_YOUR_TURN', 'INVALID_PHASE', 'INSUFFICIENT_FUNDS', 'INVALID_BID', 'NOT_OWNER',
   'ALREADY_MORTGAGED', 'NOT_MORTGAGED', 'HAS_BUILDINGS', 'NO_BUILDINGS', 'CANNOT_BUILD', 'NO_BUILDINGS_AVAILABLE',
   'MUST_BUILD_EVENLY', 'MUST_SELL_EVENLY', 'GAME_FULL', 'NOT_ENOUGH_PLAYERS', 'INVALID_TRADE', 'TRADE_NOT_FOUND',
-  'NOT_REGISTERED', 'TOKEN_EXPIRED', 'RATE_LIMITED', 'NAME_TAKEN', 'ALREADY_IN_GAME', 'NOT_IN_GAME', 'LEAVE_NOT_CONFIRMED', 'NOT_IMPLEMENTED',
+  'NOT_REGISTERED', 'TOKEN_EXPIRED', 'RATE_LIMITED', 'NAME_TAKEN', 'ALREADY_IN_GAME', 'NOT_IN_GAME', 'LEAVE_NOT_CONFIRMED', 'NAME_BANNED', 'NOT_ADMIN', 'UNKNOWN_PLAYER', 'NOT_IMPLEMENTED',
 ] as const satisfies readonly EngineErrorCode[];
 const _errors: Exhaustive<EngineErrorCode, typeof ERROR_CODES> = ERROR_CODES;
 
@@ -310,6 +310,47 @@ const components: Record<string, Json> = {
     type: 'object', required: ['games', 'total'],
     properties: { games: { type: 'array', items: ref('GameSummary') }, total: { ...int, description: 'All games in progress; `games` holds at most the first 100.' } },
   },
+  AdminLogin: { type: 'object', required: ['token', 'expiresAt'], properties: { token: { ...str, description: 'The admin token: send it as `Authorization: Bearer <token>` to the other admin endpoints. Lasts eight hours; a server restart ends it.' }, expiresAt: { ...int, description: 'Epoch milliseconds.' } } },
+  AdminOverview: {
+    type: 'object', required: ['games', 'players', 'bannedNames', 'leaderboardPlayers', 'startedAt', 'uptimeSeconds', 'canRestart'],
+    properties: {
+      games: { type: 'object', description: 'How many games are in each phase.', additionalProperties: int },
+      players: { ...int, description: 'Registered players.' },
+      bannedNames: { type: 'array', items: str },
+      leaderboardPlayers: { type: 'object', required: ['real', 'sandbox'], properties: { real: int, sandbox: int }, description: 'Players with at least one recorded result, by scope.' },
+      startedAt: { ...int, description: 'When this server process started (epoch milliseconds).' },
+      uptimeSeconds: int,
+      canRestart: { type: 'boolean', description: 'Whether `POST /admin/server/restart` can work here.' },
+    },
+  },
+  AdminGameList: {
+    type: 'object', required: ['games', 'total'],
+    properties: {
+      total: int,
+      games: {
+        type: 'array',
+        items: {
+          type: 'object', required: ['id', 'phase', 'sandbox', 'startsAt', 'eventSeq', 'players'],
+          properties: {
+            id: str, phase: { enum: [...PHASES] }, sandbox: { type: 'boolean' }, startsAt: nullable(int), eventSeq: int,
+            players: { type: 'array', items: { type: 'object', required: ['id', 'name', 'bankrupt', 'left'], properties: { id: str, name: str, bankrupt: { type: 'boolean' }, left: { type: 'boolean' } } } },
+          },
+        },
+      },
+    },
+  },
+  AdminPlayerList: {
+    type: 'object', required: ['players'],
+    properties: {
+      players: {
+        type: 'array',
+        items: { type: 'object', required: ['id', 'name', 'createdAt', 'activeGameId'], properties: { id: str, name: str, createdAt: nullable(str), activeGameId: nullable(str) } },
+      },
+    },
+  },
+  AdminRemovedPlayer: { type: 'object', required: ['removedPlayerId', 'name', 'banned', 'leftGames'], properties: { removedPlayerId: str, name: str, banned: { type: 'boolean' }, leftGames: { type: 'array', items: str, description: 'Unfinished games they were taken out of.' } } },
+  AdminCleared: { type: 'object', required: ['scope', 'clearedResults'], properties: { scope: { enum: ['real', 'sandbox', 'all'] }, clearedResults: { ...int, description: 'Result rows deleted (one per player per game).' } } },
+  AdminOk: { type: 'object', description: 'A one-line confirmation. The key says what happened: `loggedOut`, `deleted`, `unbanned` or `restarting`.', additionalProperties: true },
   RoomList: { type: 'object', required: ['rooms'], properties: { rooms: { type: 'array', items: ref('Room') } } },
   QuickJoinResult: {
     allOf: [
@@ -341,6 +382,8 @@ const ok = (schemaName: string, description = 'Success') => ({ description, cont
 
 interface Route {
   method: 'get' | 'post';
+  /** An organiser endpoint: needs the admin token, not a player token. */
+  admin?: boolean;
   /** Fastify-style path, with `:param` segments. */
   path: string;
   summary: string;
@@ -356,7 +399,7 @@ interface Route {
   bodyRequired?: boolean;
   success?: { status: string; schema: string };
   /** Which rule rejections (409/422) this route can produce. */
-  rejects?: 'action' | 'join' | 'leave' | 'leave_confirm';
+  rejects?: 'action' | 'join' | 'leave' | 'leave_confirm' | 'admin';
 }
 
 const act = (path: string, summary: string, description?: string, extra: Partial<Route> = {}): Route => ({
@@ -399,6 +442,18 @@ export const ROUTES: Route[] = [
   { method: 'post', path: '/api/v1/games/:id/trades', summary: 'Propose a trade', description: 'Allowed at any time during a game. `give` is what the proposer hands over, `receive` what they ask for. `unmortgage` lifts mortgaged properties in `receive` on the spot.', tag: 'Trades', auth: true, rejects: 'action', body: tradeBody, success: { status: '201', schema: 'ActionResult' } },
   { method: 'post', path: '/api/v1/games/:id/trades/:tradeId/accept', summary: 'Accept a trade (recipient only)', description: '`unmortgage` lifts mortgaged properties the recipient receives, paying mortgage value plus 10% instead of the 10% fee.', tag: 'Trades', auth: true, rejects: 'action', body: liftBody, bodyRequired: false, success: { status: '200', schema: 'ActionResult' } },
   { method: 'post', path: '/api/v1/games/:id/trades/:tradeId/reject', summary: 'Reject a trade (recipient only)', tag: 'Trades', auth: true, rejects: 'action', success: { status: '200', schema: 'ActionResult' } },
+  { method: 'post', path: '/api/v1/admin/login', summary: 'Organiser login', description: 'Exchanges the organiser password (`ADMIN_PASSWORD`; see the README for the default) for an admin token. Wrong guesses count against your address like bad player tokens do.', tag: 'Admin', body: adminLoginBody, success: { status: '200', schema: 'AdminLogin' } },
+  { method: 'post', path: '/api/v1/admin/logout', summary: 'Organiser logout', description: 'Ends this admin token.', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminOk' } },
+  { method: 'get', path: '/api/v1/admin/overview', summary: 'Counts for the dashboard', description: 'Games by phase, players, banned names, leaderboard sizes and server uptime.', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminOverview' } },
+  { method: 'get', path: '/api/v1/admin/games', summary: 'Every game, in any phase', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminGameList' } },
+  { method: 'post', path: '/api/v1/admin/games/:id/restart', summary: 'Restart a game with the same players', description: 'Resets a running game to the start: the players who have not left sit down again with the starting cash, the board and decks are fresh, and the opening roll-off is done again. The game keeps its id and event numbering. A `game_restarted` event is followed by a `game_started`. Not allowed for a game still in the lobby or already finished.', tag: 'Admin', admin: true, rejects: 'admin', success: { status: '200', schema: 'ActionResult' } },
+  { method: 'post', path: '/api/v1/admin/games/:id/abort', summary: 'End a game without a result', description: 'Finishes the game with no winner and no placements. Nobody is scored, and the players are free to join another game. A `game_aborted` event is sent.', tag: 'Admin', admin: true, rejects: 'admin', success: { status: '200', schema: 'ActionResult' } },
+  { method: 'post', path: '/api/v1/admin/games/:id/delete', summary: 'Delete a game', description: 'Removes the game and its event history altogether. Results already recorded for it stay on the leaderboard.', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminOk' } },
+  { method: 'get', path: '/api/v1/admin/players', summary: 'Every registered player', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminPlayerList' } },
+  { method: 'post', path: '/api/v1/admin/players/:id/remove', summary: 'Remove (and optionally ban) a player', description: 'Takes the player out of every unfinished game (their assets go to the bank or their creditor, as if they had left), revokes their token and deletes the registration. With `ban` their name cannot be registered again (NAME_BANNED). Their recorded results stay: clear them with the leaderboard command.', tag: 'Admin', admin: true, body: adminRemovePlayerBody, bodyRequired: false, success: { status: '200', schema: 'AdminRemovedPlayer' } },
+  { method: 'post', path: '/api/v1/admin/bans/remove', summary: 'Lift a ban on a name', tag: 'Admin', admin: true, body: adminUnbanBody, success: { status: '200', schema: 'AdminOk' } },
+  { method: 'post', path: '/api/v1/admin/leaderboard/clear', summary: 'Clear the leaderboard', description: 'Deletes recorded results: `real` (tournament games), `sandbox` (practice games against bots) or `all`. It cannot be undone.', tag: 'Admin', admin: true, body: adminClearBody, success: { status: '200', schema: 'AdminCleared' } },
+  { method: 'post', path: '/api/v1/admin/server/restart', summary: 'Restart the server', description: 'Answers 202, then shuts the server down cleanly and exits. A supervisor (`npm run serve`, pm2, systemd, Docker) must start it again; without one the server just stops. Games and results are in the database and carry on. 501 if this server cannot restart itself.', tag: 'Admin', admin: true, success: { status: '202', schema: 'AdminOk' } },
   { method: 'post', path: '/api/v1/games/:id/trades/:tradeId/cancel', summary: 'Withdraw your own trade proposal', tag: 'Trades', auth: true, rejects: 'action', success: { status: '200', schema: 'ActionResult' } },
 ];
 
@@ -421,8 +476,13 @@ function operation(route: Route): Json {
   } else {
     responses[route.success!.status] = ok(route.success!.schema);
     if (route.body) responses['400'] = errorResponse('The request body or parameters failed validation (VALIDATION_ERROR).');
+    if (route.admin) {
+      responses['401'] = errorResponse('NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).');
+      if (route.path.includes(':id') && route.path.includes('/games/')) responses['404'] = errorResponse('GAME_NOT_FOUND.');
+      if (route.rejects === 'admin') responses['422'] = errorResponse('The game is in a phase where that cannot be done (INVALID_PHASE), or too few players remain (NOT_ENOUGH_PLAYERS).');
+    }
     if (route.auth) responses['401'] = errorResponse('Missing or unknown bearer token (NOT_REGISTERED): register first. Or TOKEN_EXPIRED: the token went unused for too long, so register again.');
-    if (route.path.includes(':id')) responses['404'] = errorResponse('GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.');
+    if (route.path.includes(':id') && !route.admin) responses['404'] = errorResponse('GAME_NOT_FOUND, or TRADE_NOT_FOUND for an unknown trade.');
     if (route.auth && route.path.includes(':id')) responses['403'] = errorResponse('NOT_IN_GAME: you are registered but have not joined this game.');
     if (route.path === '/api/v1/register') responses['409'] = errorResponse('NAME_TAKEN: someone has already registered that name.');
     if (route.rejects === 'action') {
@@ -438,14 +498,14 @@ function operation(route: Route): Json {
       responses['422'] = errorResponse('Rejected by the rules (GAME_FULL, or INVALID_PHASE once the game has started).');
     }
   }
-  if (route.auth || route.path === '/api/v1/register') responses['429'] = rateLimited;
+  if (route.auth || route.path === '/api/v1/register' || route.path === '/api/v1/admin/login' || route.admin) responses['429'] = rateLimited;
   return {
     summary: route.summary,
     ...(route.description ? { description: route.description } : {}),
     tags: [route.tag],
     operationId: route.method + route.path.replace(/^\/api\/v1/, '').replace(/[/:]+(\w)/g, (_m, c: string) => c.toUpperCase()).replace(/[^A-Za-z0-9]/g, ''),
     ...(params.length + queryParams.length ? { parameters: [...params, ...queryParams] } : {}),
-    security: route.auth ? [{ playerToken: [] }] : [], // [] = explicitly public
+    security: route.admin ? [{ adminToken: [] }] : route.auth ? [{ playerToken: [] }] : [], // [] = explicitly public
     ...(route.body
       ? { requestBody: { required: route.bodyRequired ?? true, content: { 'application/json': { schema: bodySchema(route.body) } } } }
       : {}),
@@ -473,10 +533,14 @@ export function buildOpenApiDocument(): Json {
       { name: 'Meta', description: 'Health and this document.' }, { name: 'Events', description: 'What happened in a game, in order. Poll it, long-poll it, or stream it.' }, { name: 'Rooms', description: 'Finding a game. A room is a lobby that fills up and starts itself.' }, { name: 'Players', description: 'Registration and identity. Register first: every other endpoint needs the token you receive.' }, { name: 'Games', description: 'Create, join and inspect games.' },
       { name: 'Actions', description: 'Turn actions. Responses carry the new state, the events produced and every player\'s available actions.' },
       { name: 'Trades', description: 'Proposals between players, valid at any time during a game.' },
+      { name: 'Admin', description: 'For the tournament organiser, not for bots: a password login, then commands to restart or end games, remove players, clear the leaderboard and restart the server.' },
     ],
     paths,
     components: {
-      securitySchemes: { playerToken: { type: 'http', scheme: 'bearer', description: 'The `playerToken` returned when joining.' } },
+      securitySchemes: {
+        playerToken: { type: 'http', scheme: 'bearer', description: 'The `playerToken` returned when joining.' },
+        adminToken: { type: 'http', scheme: 'bearer', description: 'The organiser\'s token from `POST /admin/login`. Players never need it.' },
+      },
       schemas: components,
     },
   };

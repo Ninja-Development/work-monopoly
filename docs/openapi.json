@@ -38,6 +38,10 @@
     {
       "name": "Trades",
       "description": "Proposals between players, valid at any time during a game."
+    },
+    {
+      "name": "Admin",
+      "description": "For the tournament organiser, not for bots: a password login, then commands to restart or end games, remove players, clear the leaderboard and restart the server."
     }
   ],
   "paths": {
@@ -3489,6 +3493,858 @@
         }
       }
     },
+    "/api/v1/admin/login": {
+      "post": {
+        "summary": "Organiser login",
+        "description": "Exchanges the organiser password (`ADMIN_PASSWORD`; see the README for the default) for an admin token. Wrong guesses count against your address like bad player tokens do.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminLogin",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLogin"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/logout": {
+      "post": {
+        "summary": "Organiser logout",
+        "description": "Ends this admin token.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminLogout",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOk"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "summary": "Counts for the dashboard",
+        "description": "Games by phase, players, banned names, leaderboard sizes and server uptime.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "getAdminOverview",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/games": {
+      "get": {
+        "summary": "Every game, in any phase",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "getAdminGames",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminGameList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/games/{id}/restart": {
+      "post": {
+        "summary": "Restart a game with the same players",
+        "description": "Resets a running game to the start: the players who have not left sit down again with the starting cash, the board and decks are fresh, and the opening roll-off is done again. The game keeps its id and event numbering. A `game_restarted` event is followed by a `game_started`. Not allowed for a game still in the lobby or already finished.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminGamesIdRestart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The game is in a phase where that cannot be done (INVALID_PHASE), or too few players remain (NOT_ENOUGH_PLAYERS).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/games/{id}/abort": {
+      "post": {
+        "summary": "End a game without a result",
+        "description": "Finishes the game with no winner and no placements. Nobody is scored, and the players are free to join another game. A `game_aborted` event is sent.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminGamesIdAbort",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The game is in a phase where that cannot be done (INVALID_PHASE), or too few players remain (NOT_ENOUGH_PLAYERS).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/games/{id}/delete": {
+      "post": {
+        "summary": "Delete a game",
+        "description": "Removes the game and its event history altogether. Results already recorded for it stay on the leaderboard.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminGamesIdDelete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOk"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GAME_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players": {
+      "get": {
+        "summary": "Every registered player",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "getAdminPlayers",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPlayerList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players/{id}/remove": {
+      "post": {
+        "summary": "Remove (and optionally ban) a player",
+        "description": "Takes the player out of every unfinished game (their assets go to the bank or their creditor, as if they had left), revokes their token and deletes the registration. With `ban` their name cannot be registered again (NAME_BANNED). Their recorded results stay: clear them with the leaderboard command.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminPlayersIdRemove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ban": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRemovedPlayer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/bans/remove": {
+      "post": {
+        "summary": "Lift a ban on a name",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminBansRemove",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/leaderboard/clear": {
+      "post": {
+        "summary": "Clear the leaderboard",
+        "description": "Deletes recorded results: `real` (tournament games), `sandbox` (practice games against bots) or `all`. It cannot be undone.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminLeaderboardClear",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "real",
+                      "sandbox",
+                      "all"
+                    ]
+                  }
+                },
+                "required": [
+                  "scope"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCleared"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/server/restart": {
+      "post": {
+        "summary": "Restart the server",
+        "description": "Answers 202, then shuts the server down cleanly and exits. A supervisor (`npm run serve`, pm2, systemd, Docker) must start it again; without one the server just stops. Games and results are in the database and carry on. 501 if this server cannot restart itself.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminServerRestart",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOk"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/{id}/trades/{tradeId}/cancel": {
       "post": {
         "summary": "Withdraw your own trade proposal",
@@ -3608,6 +4464,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "The `playerToken` returned when joining."
+      },
+      "adminToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The organiser's token from `POST /admin/login`. Players never need it."
       }
     },
     "schemas": {
@@ -3657,6 +4518,9 @@
                   "ALREADY_IN_GAME",
                   "NOT_IN_GAME",
                   "LEAVE_NOT_CONFIRMED",
+                  "NAME_BANNED",
+                  "NOT_ADMIN",
+                  "UNKNOWN_PLAYER",
                   "NOT_IMPLEMENTED",
                   "VALIDATION_ERROR",
                   "INTERNAL_ERROR"
@@ -5777,6 +6641,32 @@
         },
         "additionalProperties": false
       },
+      "GameRestartedEvent": {
+        "type": "object",
+        "description": "The tournament organiser restarted the game: everyone who is still seated starts again from scratch with the starting cash, a fresh board and shuffled decks. Events from `game_started` follow. Discard what you knew of the old game.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "game_restarted"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GameAbortedEvent": {
+        "type": "object",
+        "description": "The tournament organiser ended the game. It is `finished` with no winner and no placements, and nobody is scored.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "game_aborted"
+          }
+        },
+        "additionalProperties": false
+      },
       "TurnEndedEvent": {
         "type": "object",
         "description": "A player ended their turn.",
@@ -5940,6 +6830,12 @@
             "$ref": "#/components/schemas/TradeCancelledEvent"
           },
           {
+            "$ref": "#/components/schemas/GameRestartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GameAbortedEvent"
+          },
+          {
             "$ref": "#/components/schemas/TurnEndedEvent"
           }
         ],
@@ -5993,6 +6889,8 @@
             "trade_accepted": "#/components/schemas/TradeAcceptedEvent",
             "trade_rejected": "#/components/schemas/TradeRejectedEvent",
             "trade_cancelled": "#/components/schemas/TradeCancelledEvent",
+            "game_restarted": "#/components/schemas/GameRestartedEvent",
+            "game_aborted": "#/components/schemas/GameAbortedEvent",
             "turn_ended": "#/components/schemas/TurnEndedEvent"
           }
         }
@@ -6458,6 +7356,265 @@
             "description": "All games in progress; `games` holds at most the first 100."
           }
         }
+      },
+      "AdminLogin": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The admin token: send it as `Authorization: Bearer <token>` to the other admin endpoints. Lasts eight hours; a server restart ends it."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Epoch milliseconds."
+          }
+        }
+      },
+      "AdminOverview": {
+        "type": "object",
+        "required": [
+          "games",
+          "players",
+          "bannedNames",
+          "leaderboardPlayers",
+          "startedAt",
+          "uptimeSeconds",
+          "canRestart"
+        ],
+        "properties": {
+          "games": {
+            "type": "object",
+            "description": "How many games are in each phase.",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "players": {
+            "type": "integer",
+            "description": "Registered players."
+          },
+          "bannedNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leaderboardPlayers": {
+            "type": "object",
+            "required": [
+              "real",
+              "sandbox"
+            ],
+            "properties": {
+              "real": {
+                "type": "integer"
+              },
+              "sandbox": {
+                "type": "integer"
+              }
+            },
+            "description": "Players with at least one recorded result, by scope."
+          },
+          "startedAt": {
+            "type": "integer",
+            "description": "When this server process started (epoch milliseconds)."
+          },
+          "uptimeSeconds": {
+            "type": "integer"
+          },
+          "canRestart": {
+            "type": "boolean",
+            "description": "Whether `POST /admin/server/restart` can work here."
+          }
+        }
+      },
+      "AdminGameList": {
+        "type": "object",
+        "required": [
+          "games",
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "phase",
+                "sandbox",
+                "startsAt",
+                "eventSeq",
+                "players"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "phase": {
+                  "enum": [
+                    "lobby",
+                    "awaiting_roll",
+                    "awaiting_buy_decision",
+                    "auction",
+                    "resolving_debt",
+                    "awaiting_end_turn",
+                    "finished"
+                  ]
+                },
+                "sandbox": {
+                  "type": "boolean"
+                },
+                "startsAt": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "eventSeq": {
+                  "type": "integer"
+                },
+                "players": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name",
+                      "bankrupt",
+                      "left"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "bankrupt": {
+                        "type": "boolean"
+                      },
+                      "left": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "AdminPlayerList": {
+        "type": "object",
+        "required": [
+          "players"
+        ],
+        "properties": {
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "createdAt",
+                "activeGameId"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "activeGameId": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "AdminRemovedPlayer": {
+        "type": "object",
+        "required": [
+          "removedPlayerId",
+          "name",
+          "banned",
+          "leftGames"
+        ],
+        "properties": {
+          "removedPlayerId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "banned": {
+            "type": "boolean"
+          },
+          "leftGames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Unfinished games they were taken out of."
+          }
+        }
+      },
+      "AdminCleared": {
+        "type": "object",
+        "required": [
+          "scope",
+          "clearedResults"
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "real",
+              "sandbox",
+              "all"
+            ]
+          },
+          "clearedResults": {
+            "type": "integer",
+            "description": "Result rows deleted (one per player per game)."
+          }
+        }
+      },
+      "AdminOk": {
+        "type": "object",
+        "description": "A one-line confirmation. The key says what happened: `loggedOut`, `deleted`, `unbanned` or `restarting`.",
+        "additionalProperties": true
       },
       "RoomList": {
         "type": "object",

@@ -63,6 +63,22 @@ export interface GameRepository {
    * a game removes its events and seats too, so its players are free to join another game.
    */
   sweep(policy: RetentionPolicy, nowMs: number): Promise<SweepResult>;
+
+  // ---- Organiser tools (the admin API). Each is a plain data operation; the service decides when they are allowed. ----
+  /** Removes a game with its events and seats. Recorded results stay. False if there was no such game. */
+  deleteGame(id: string): Promise<boolean>;
+  /** Every registered player, oldest first. */
+  listPlayers(): Promise<{ id: string; name: string; createdAt: string | null }[]>;
+  /** Removes a player and revokes their token. Their recorded results stay. False if there was no such player. */
+  deletePlayer(id: string): Promise<boolean>;
+  /** Deletes recorded results in the scope and says how many rows went. */
+  clearResults(scope: LeaderboardScope): Promise<number>;
+  /** Stops a name from registering (case and spacing ignored). */
+  banName(name: string): Promise<void>;
+  unbanName(name: string): Promise<boolean>;
+  isNameBanned(name: string): Promise<boolean>;
+  /** The banned names, as they were given. */
+  bannedNames(): Promise<string[]>;
   close?(): Promise<void>;
 }
 
@@ -82,6 +98,8 @@ export class InMemoryGameRepository implements GameRepository {
   private members = new Map<string, Set<string>>(); // player id -> game ids
   private events = new Map<string, EventRecord[]>(); // game id -> its feed
   private touched = new Map<string, number>(); // game id -> when it last changed
+  private banned = new Map<string, string>(); // name key -> name as given
+  private joined = new Map<string, string>(); // player id -> when they registered
   private results = new Map<string, GameResult[]>(); // game id -> what each player earned (kept after the game is swept)
 
   /** `clock` says what time it is; tests inject one. */
@@ -114,6 +132,7 @@ export class InMemoryGameRepository implements GameRepository {
     if (this.names.has(key)) return 'name_taken' as const;
     this.names.add(key);
     this.players.set(id, { id, name });
+    this.joined.set(id, new Date(this.clock()).toISOString());
     this.byToken.set(hashToken(token), id);
     this.tokenHash.set(id, hashToken(token));
     this.expiry.set(id, tokenExpiresAt);
@@ -201,5 +220,54 @@ export class InMemoryGameRepository implements GameRepository {
       }
     }
     return result;
+  }
+
+  async deleteGame(id: string) {
+    if (!this.games.delete(id)) return false;
+    this.events.delete(id);
+    this.touched.delete(id);
+    for (const set of this.members.values()) set.delete(id);
+    return true;
+  }
+
+  async listPlayers() {
+    return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, createdAt: this.joined.get(p.id) ?? null }));
+  }
+
+  async deletePlayer(id: string) {
+    const player = this.players.get(id);
+    if (!player) return false;
+    this.names.delete(nameKey(player.name));
+    const hash = this.tokenHash.get(id);
+    if (hash) this.byToken.delete(hash);
+    for (const map of [this.players, this.tokenHash, this.expiry, this.members, this.joined]) map.delete(id);
+    return true;
+  }
+
+  async clearResults(scope: LeaderboardScope) {
+    let removed = 0;
+    for (const [gameId, list] of [...this.results]) {
+      const keep = list.filter((r) => !inScope(r, scope));
+      removed += list.length - keep.length;
+      if (keep.length === 0) this.results.delete(gameId);
+      else this.results.set(gameId, keep);
+    }
+    return removed;
+  }
+
+  async banName(name: string) {
+    this.banned.set(nameKey(name), name);
+  }
+
+  async unbanName(name: string) {
+    return this.banned.delete(nameKey(name));
+  }
+
+  async isNameBanned(name: string) {
+    return this.banned.has(nameKey(name));
+  }
+
+  async bannedNames() {
+    return [...this.banned.values()];
   }
 }

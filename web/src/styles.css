@@ -248,3 +248,30 @@ table.fields .limits { display: block; color: var(--muted); font-size: 12px; }
 .board-table tr.podium.p3 .rank { color: #a0522d; }
 .board-table tr.me { background: #fffbe8; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; }
+
+/* ---- the organiser dashboard ---- */
+.admin { max-width: 980px; margin: 0 auto; padding: 20px 20px 70px; display: grid; gap: 14px; align-content: start; }
+.admin-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.admin-head h1 { margin: 0; }
+.admin-head nav { display: flex; gap: 14px; align-items: baseline; }
+.admin a { color: #2a6fdb; text-decoration: none; }
+.admin-login { width: min(360px, 100%); margin: 40px auto; }
+.admin-section { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 6px rgb(0 0 0 / 0.08); display: grid; gap: 10px; }
+.admin-section h2 { margin: 0; font-size: 16px; }
+.admin-section .count { color: var(--muted); font-weight: 400; font-size: 13px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.stat { background: #f4f7f5; border-radius: 10px; padding: 10px 12px; display: grid; }
+.stat b { font-size: 26px; }
+.stat span { color: var(--muted); font-size: 12px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.admin-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 6px 8px; }
+.admin-table td { padding: 7px 8px; border-top: 1px solid #eef0f2; vertical-align: middle; }
+.admin .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.admin-table .actions button, .admin .actions button { padding: 4px 10px; font-size: 13px; }
+.admin-section > button { justify-self: start; }
+button.danger { color: #b42318; border-color: #f0a8a2; }
+button.danger:hover:not(:disabled) { background: #fee4e2; }
+.tag { margin-left: 6px; font-size: 11px; background: #eef2ff; color: #3b4cca; border-radius: 6px; padding: 1px 6px; }
+.chip { display: inline-block; background: #fee4e2; border-radius: 8px; padding: 1px 8px; margin-right: 6px; }
+.filter { max-width: 280px; }
+.notice.banner { background: #dcfae6; color: #05603a; padding: 6px 10px; border-radius: 8px; font-size: 13px; }

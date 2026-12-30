@@ -4,7 +4,9 @@ import {
   EngineError,
   actionTargets,
   addPlayer,
+  abortGame,
   applyAction,
+  restartGame,
   auctionTurnDue,
   availableActions,
   clearMissedTurns,
@@ -32,6 +34,8 @@ import {
   type RandomSource,
 } from '../engine/index.js';
 import type { AuthenticatedPlayer, EventRecord, GameRepository, RegisteredPlayer } from './gameRepository.js';
+/** Every phase a game can be in, for listing games by phase. */
+const ALL_PHASES: GamePhase[] = ['lobby', 'awaiting_roll', 'awaiting_buy_decision', 'auction', 'resolving_debt', 'awaiting_end_turn', 'finished'];
 import { SWEEP_INTERVAL_MS, type RetentionPolicy, type SweepResult } from './retention.js';
 
 /** How long a leave confirmation code stays valid. */
@@ -456,6 +460,7 @@ export class GameService {
 
   /** Registers a new player. The only requirement is a name nobody else has (ignoring case and spacing). */
   async register(name: string): Promise<{ playerId: string; name: string; token: string; tokenExpiresAt: number | null }> {
+    if (await this.repo.isNameBanned(name)) throw new EngineError('NAME_BANNED', 'That name has been banned by the tournament organiser');
     const id = randomUUID();
     const token = randomUUID(); // secret: shown once, stored only as a hash
     const tokenExpiresAt = this.newExpiry();
@@ -640,5 +645,95 @@ export class GameService {
         throw e;
       }
     });
+  }
+
+  // ---- Organiser tools: what the admin API calls. Nothing here is reachable with a player token. ----
+
+  /** Counts for the dashboard's front page. */
+  async adminOverview() {
+    const games: Record<string, number> = {};
+    for (const phase of ALL_PHASES) games[phase] = (await this.repo.gameIdsInPhase(phase)).length;
+    const [players, bans, real, sandbox] = await Promise.all([
+      this.repo.listPlayers(), this.repo.bannedNames(), this.repo.leaderboard(1, 0, 'real'), this.repo.leaderboard(1, 0, 'sandbox'),
+    ]);
+    return { games, players: players.length, bannedNames: bans, leaderboardPlayers: { real: real.total, sandbox: sandbox.total } };
+  }
+
+  /** Every game in any phase, oldest first within a phase. At most `limit`. */
+  async adminGames(limit = 500) {
+    const out: { id: string; phase: GamePhase; sandbox: boolean; startsAt: number | null; eventSeq: number; players: { id: string; name: string; bankrupt: boolean; left: boolean }[] }[] = [];
+    for (const phase of ALL_PHASES) {
+      for (const id of await this.repo.gameIdsInPhase(phase)) {
+        const g = await this.repo.get(id);
+        if (!g) continue;
+        out.push({ id: g.id, phase: g.phase, sandbox: g.options.sandbox, startsAt: g.startsAt, eventSeq: g.eventSeq, players: g.players.map((p) => ({ id: p.id, name: p.name, bankrupt: p.bankrupt, left: p.left })) });
+      }
+    }
+    return { games: out.slice(0, limit), total: out.length };
+  }
+
+  /** Starts a running game over with the same players. See `restartGame`. */
+  async adminRestartGame(gameId: string) {
+    return this.withLock(gameId, async () => {
+      const result = restartGame(await this.load(gameId), this.random);
+      const committed = await this.commit(result.state, result.events);
+      return { ...this.view(committed.state), events: committed.events };
+    });
+  }
+
+  /** Ends a game with no result: nobody is scored and every player is free to join another. */
+  async adminAbortGame(gameId: string) {
+    return this.withLock(gameId, async () => {
+      const result = abortGame(await this.load(gameId));
+      const committed = await this.commit(result.state, result.events);
+      return { ...this.view(committed.state), events: committed.events };
+    });
+  }
+
+  /** Removes a game and its events altogether. Results already recorded for it stay on the leaderboard. */
+  async adminDeleteGame(gameId: string) {
+    return this.withLock(gameId, async () => {
+      if (!(await this.repo.deleteGame(gameId))) throw new EngineError('GAME_NOT_FOUND', `Game ${gameId} not found`);
+      this.disarm(gameId);
+      this.listeners.delete(gameId);
+      return { deleted: gameId };
+    });
+  }
+
+  async adminPlayers() {
+    const players = await this.repo.listPlayers();
+    return { players: await Promise.all(players.map(async (p) => ({ ...p, activeGameId: (await this.activeGame(p.id))?.id ?? null }))) };
+  }
+
+  /**
+   * Takes a player out of the tournament: they leave every unfinished game (as if they had confirmed
+   * leaving: their assets go to the bank or their creditor), their token stops working, and with `ban`
+   * their name cannot be registered again. What they scored stays on the leaderboard (clear it separately).
+   */
+  async adminRemovePlayer(playerId: string, ban: boolean) {
+    const player = (await this.repo.listPlayers()).find((p) => p.id === playerId);
+    if (!player) throw new EngineError('UNKNOWN_PLAYER', `No registered player has the id ${playerId}`);
+    const left: string[] = [];
+    for (const gameId of await this.repo.unfinishedGameIds(playerId)) {
+      try {
+        await this.act(gameId, playerId, { type: 'leave_game' });
+        left.push(gameId);
+      } catch (e) {
+        if (!(e instanceof EngineError)) throw e; // already out of that game: nothing to do
+      }
+    }
+    await this.repo.deletePlayer(playerId);
+    if (ban) await this.repo.banName(player.name);
+    return { removedPlayerId: playerId, name: player.name, banned: ban, leftGames: left };
+  }
+
+  async adminUnban(name: string) {
+    if (!(await this.repo.unbanName(name))) throw new EngineError('UNKNOWN_PLAYER', `"${name}" is not banned`);
+    return { unbanned: name };
+  }
+
+  /** Deletes recorded results: of real games, of sandbox games, or all. */
+  async adminClearLeaderboard(scope: LeaderboardScope) {
+    return { scope, clearedResults: await this.repo.clearResults(scope) };
   }
 }

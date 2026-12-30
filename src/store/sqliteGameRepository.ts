@@ -6,7 +6,7 @@ import { hashToken, nameKey, type AuthenticatedPlayer, type EventRecord, type Ga
 import type { LeaderboardEntry, LeaderboardScope } from './leaderboard.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 /**
  * Stores each game as one JSON document, which keeps the engine's state shape free to evolve
@@ -108,6 +108,9 @@ export class SqliteGameRepository implements GameRepository {
     if (current < 7) {
       // Results of games played before this existed were all real games.
       this.db.exec('ALTER TABLE game_results ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0');
+    }
+    if (current < 8) {
+      this.db.exec('CREATE TABLE IF NOT EXISTS banned_names (name_key TEXT PRIMARY KEY, name TEXT NOT NULL)');
     }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
@@ -261,6 +264,49 @@ export class SqliteGameRepository implements GameRepository {
       throw e;
     }
     return result;
+  }
+
+  async deleteGame(id: string) {
+    return Number(this.db.prepare('DELETE FROM games WHERE id = ?').run(id).changes) > 0; // cascades to the game's events and seats
+  }
+
+  async listPlayers() {
+    const rows = this.db.prepare('SELECT id, name, created_at FROM players ORDER BY rowid').all() as { id: string; name: string; created_at: string }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at }));
+  }
+
+  async deletePlayer(id: string) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('DELETE FROM game_players WHERE player_id = ?').run(id); // seats have a foreign key to the player
+      const removed = Number(this.db.prepare('DELETE FROM players WHERE id = ?').run(id).changes) > 0;
+      this.db.exec('COMMIT');
+      return removed;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  async clearResults(scope: LeaderboardScope) {
+    const where = scope === 'all' ? '' : `WHERE sandbox = ${scope === 'sandbox' ? 1 : 0}`;
+    return Number(this.db.prepare(`DELETE FROM game_results ${where}`).run().changes);
+  }
+
+  async banName(name: string) {
+    this.db.prepare('INSERT OR REPLACE INTO banned_names (name_key, name) VALUES (?, ?)').run(nameKey(name), name);
+  }
+
+  async unbanName(name: string) {
+    return Number(this.db.prepare('DELETE FROM banned_names WHERE name_key = ?').run(nameKey(name)).changes) > 0;
+  }
+
+  async isNameBanned(name: string) {
+    return this.db.prepare('SELECT 1 FROM banned_names WHERE name_key = ?').get(nameKey(name)) !== undefined;
+  }
+
+  async bannedNames() {
+    return (this.db.prepare('SELECT name FROM banned_names ORDER BY rowid').all() as { name: string }[]).map((r) => r.name);
   }
 
   async close(): Promise<void> {

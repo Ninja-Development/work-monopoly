@@ -77,6 +77,24 @@ Points are awarded when a game finishes: **4** for 1st, **3** for 2nd, **2** for
 - **`GET /api/v1/leaderboard?limit=20&offset=0`** (token needed) returns `{entries, total, you}`. Each entry has `rank`, `playerId`, `name`, `points`, `games` and `wins`. There is one row per player id, so nobody appears twice, even if two players ever shared a name. `you` is your own row wherever you rank (null until you finish a game). Order is points, then wins, then fewer games; players level on all three share a rank (1, 1, 3). Only real (tournament) games count by default; `scope=sandbox` ranks practice games against bots and `scope=all` adds both.
 - **Storage.** Results are written in the same transaction as the game's final save (SQLite table `game_results`, schema v6, one row per player per game, written once). They are kept when the finished game is cleaned up, and when a lapsed registration is deleted. Games finished before this feature have no recorded order, so they are not scored.
 
+## Organiser dashboard and admin API
+The web viewer has an organiser dashboard at `#/admin` (for example `http://localhost:5173/#/admin`). It asks for a password before showing anything. The password is `ADMIN_PASSWORD`, which **defaults to `monopoly`** (the server logs a warning while the default is in use). Set your own for anything but a local run.
+
+The dashboard is a client of the admin API under `/api/v1/admin` (documented under the Admin tag of the OpenAPI document). `POST /admin/login` exchanges the password for an admin token that lasts eight hours and is held in memory, so a restart logs everyone out. A player token opens none of the admin endpoints, and an admin token opens none of the player ones. Wrong passwords count against the address like bad player tokens (`RATE_LIMIT_AUTH_FAILURES_PER_MINUTE`).
+
+| Command | What it does |
+|---|---|
+| `GET /admin/overview`, `/games`, `/players` | Counts, every game in any phase, every registered player and the game they are in |
+| `POST /admin/games/:id/restart` | Starts a running game over with the same players (cash, board and decks reset, roll-off again). Same id and event numbering. Not for a lobby or a finished game. Events: `game_restarted`, then `game_started` |
+| `POST /admin/games/:id/abort` | Ends a game with no winner and no scores; the players are free again. Event: `game_aborted` |
+| `POST /admin/games/:id/delete` | Deletes a game and its history. Recorded results stay |
+| `POST /admin/players/:id/remove` `{ban}` | Takes the player out of every unfinished game, revokes their token and deletes the registration. With `ban`, the name cannot register again (`NAME_BANNED`) |
+| `POST /admin/bans/remove` `{name}` | Lifts a ban |
+| `POST /admin/leaderboard/clear` `{scope}` | Deletes recorded results: `real`, `sandbox` or `all`. Cannot be undone |
+| `POST /admin/server/restart` | Answers 202, shuts down cleanly and exits with code 75 |
+
+**Restarting the server** only works if something starts it again. `npm run serve` (or `npm run serve:prod` for the built server) runs it under `scripts/supervise.mjs`, which restarts it on exit code 75 and passes any other exit code through. Under pm2, systemd or Docker, configure them to restart on exit. The restart button is only enabled when the server knows it is supervised (`SUPERVISED=1`, which `npm run serve` sets; set it yourself under pm2, systemd or Docker). Under `npm run dev` (`tsx watch`, which does not restart on exit) the button is disabled, so it can never just stop the server. After a restart the organiser logs in again.
+
 ## Security
 - **Token expiry.** A token stops working `TOKEN_TTL_DAYS` (default 30; `0` = never) after it was last used. Every authenticated request pushes the expiry forward (written at most about once an hour), so a player who keeps playing never lapses. An expired token gets 401 `TOKEN_EXPIRED` and the player has to register again; the name is free again once the cleanup above has removed the old registration (a week later by default; sooner is not possible, since nothing proves the old owner is gone). Players registered before expiry existed get their first expiry the next time they use their token.
 - **Replacing a token.** `POST /api/v1/me/token` returns a new token and kills the current one at once, for a player who thinks theirs leaked. The new one is shown once.
@@ -84,6 +102,7 @@ Points are awarded when a game finishes: **4** for 1st, **3** for 2nd, **2** for
 
   | Variable | Default | Limit |
   |---|---|---|
+  | `ADMIN_PASSWORD` | `monopoly` | not a limit: the organiser dashboard's password (see above) |
   | `RATE_LIMIT_REGISTER_PER_HOUR` | 30 | registrations per client address per hour (failed attempts count) |
   | `RATE_LIMIT_REQUESTS_PER_MINUTE` | 300 | requests per registered player per minute, across every endpoint. A long-poll or an event stream counts once |
   | `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` | 30 | rejected tokens per client address per minute. Past it the address gets 429 for the rest of the minute, even with a good token |

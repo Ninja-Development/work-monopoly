@@ -25,6 +25,9 @@ export type EngineErrorCode =
   | 'ALREADY_IN_GAME'
   | 'NOT_IN_GAME'
   | 'LEAVE_NOT_CONFIRMED'
+  | 'NAME_BANNED'
+  | 'NOT_ADMIN'
+  | 'UNKNOWN_PLAYER'
   | 'NOT_IMPLEMENTED';
 
 /** Machine-readable code plus human-readable message. */

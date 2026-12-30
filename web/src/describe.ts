@@ -77,6 +77,8 @@ export function describeEvent(e: GameEvent, nameOf: (id: string) => string): str
     case 'trade_rejected': return `${p('byPlayerId')} rejected a trade.`;
     case 'trade_cancelled': return `A trade ${{ withdrawn: 'was withdrawn', no_longer_valid: 'is no longer valid', expired: 'expired' }[String(e.reason)] ?? 'ended'}.`;
     case 'turn_ended': return null;
+    case 'game_restarted': return 'The organiser restarted the game';
+    case 'game_aborted': return 'The organiser ended the game';
     // Timers and countdowns drive the clock, not the story.
     case 'auction_turn_started': case 'auction_turn_timed_out': case 'turn_timer_started': case 'countdown_changed': return null;
     default: return e.type.replaceAll('_', ' ');

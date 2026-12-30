@@ -7,6 +7,8 @@ import { buildOpenApiDocument } from './openapi.js';
 import { registerErrorHandler } from './errors.js';
 import { registerGameRoutes } from './routes/games.js';
 import { RateLimiter, type RateLimits } from './rateLimit.js';
+import { AdminSessions, DEFAULT_ADMIN_PASSWORD } from './adminAuth.js';
+import { registerAdminRoutes } from './routes/admin.js';
 
 export interface AppDeps {
   repo?: GameRepository;
@@ -24,6 +26,10 @@ export interface AppDeps {
   tokenTtlMs?: number;
   /** Read the client address from X-Forwarded-For. Only behind a proxy you control: the rate limits key on that address. */
   trustProxy?: boolean;
+  /** What the organiser's dashboard asks for. Defaults to the documented local-run password; set your own for anything shared. */
+  adminPassword?: string;
+  /** Called by the dashboard's restart button, after the response is sent. It should shut down and exit so a supervisor restarts the server. */
+  onRestart?: () => void;
 }
 
 export function buildApp(deps: AppDeps = {}) {
@@ -42,5 +48,7 @@ export function buildApp(deps: AppDeps = {}) {
   const spec = buildOpenApiDocument();
   app.get('/api/v1/openapi.json', async () => spec);
   registerGameRoutes(app, svc, limiter);
+  const now = deps.now ?? Date.now;
+  registerAdminRoutes(app, svc, limiter, new AdminSessions(deps.adminPassword ?? DEFAULT_ADMIN_PASSWORD, now), { restart: deps.onRestart, startedAt: now(), now });
   return app;
 }
