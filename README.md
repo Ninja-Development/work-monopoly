@@ -26,7 +26,7 @@ npm run build && npm start
    - `GET /api/v1/games` lists games being played (started, not finished), oldest first: players, whose turn, phase. It is how a client finds a game to watch
    - `GET /api/v1/rooms` lists open rooms (not empty, full or started), fullest first
    - `POST /api/v1/rooms/quick-join` `{piece}` joins the fullest open room, or creates one if none is open
-   - `POST /api/v1/games` creates a room (optional `maxPlayers` 2-4, `startCountdownSeconds` 0-600, plus house rules; `sandbox: true` makes a practice room for testing against bots, optionally with `bots`: how many, and without it the game is a real tournament game); join it with the call below
+   - `POST /api/v1/games` creates a room (optional `maxPlayers` 2-4, `startCountdownSeconds` 0-600, plus house rules; `sandbox: true` makes a practice room: the engine seats built-in bots when you join (`bots`: how many, default every other seat; `botDelayMs`: their pause, default 250) and plays them for you, and without it the game is a real tournament game); join it with the call below
    Then:
 1. `POST /api/v1/games` → create (returns game id)
 2. `POST /api/v1/games/:id/players` `{piece}` → join under your registered name and id. You are in only one unfinished game at a time, lobby included (409 `ALREADY_IN_GAME` for a second one). Asking to join the game you are already in is a rejoin: 200 with `rejoined: true` and your current state, so a client that crashed can come back with its token (`GET /me` gives `activeGameId`) unless the engine removed it for inactivity; a finished game or going bankrupt frees you

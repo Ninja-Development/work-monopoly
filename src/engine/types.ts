@@ -32,6 +32,8 @@ export interface Player {
   left: boolean;
   /** Timeouts in a row (the engine had to act for them). Reset when they act themselves. See `forfeitAfterTimeouts`. */
   missedTurns: number;
+  /** One of the engine's built-in bots, seated in a sandbox room. Always false for a registered player. */
+  bot: boolean;
 }
 
 /** Where one player finished, and what it earns on the leaderboard. */
@@ -82,6 +84,8 @@ export interface GameOptions {
   sandbox: boolean;
   /** How many seats the engine fills with bots. Only a sandbox room has any (0 otherwise). */
   bots: number;
+  /** Pause before a built-in bot acts, in milliseconds, so a game can be followed. 0 = as fast as the server can. Only meaningful in a sandbox room. */
+  botDelayMs: number;
 }
 
 export interface GameState {

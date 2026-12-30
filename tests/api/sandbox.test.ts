@@ -49,7 +49,7 @@ describe('the sandbox option', () => {
   it('is listed and watchable like any room, but quick-join never matches a stranger into it', async () => {
     const w = world();
     const host = await registerPlayer(w.app);
-    const sandbox = (await create(w, host, { sandbox: true })).json().state.id as string;
+    const sandbox = (await create(w, host, { sandbox: true, bots: 1 })).json().state.id as string; // 2 of 4 seats, so it stays open
     await w.join(sandbox, host, 'dog');
     const other = await registerPlayer(w.app);
     const rooms = (await w.app.inject({ url: '/api/v1/rooms', headers: other.headers })).json().rooms;
@@ -62,43 +62,9 @@ describe('the sandbox option', () => {
   });
 });
 
-describe('sandbox results', () => {
-  /** A finished 3-seat game: the first two players leave, so the third wins. */
-  async function played(w: W, options: object, names: string[]) {
-    const id = (await create(w, await registerPlayer(w.app), { maxPlayers: 3, turnSeconds: 0, debtSeconds: 0, ...options })).json().state.id as string;
-    const players: Registered[] = [];
-    for (const name of names) {
-      const p = await registerPlayer(w.app, name);
-      await w.join(id, p, ['dog', 'car', 'hat'][players.length]);
-      players.push(p);
-    }
-    for (const p of players.slice(0, 2)) {
-      const ask = await w.app.inject({ method: 'POST', url: `/api/v1/games/${id}/leave`, headers: p.headers });
-      await w.app.inject({ method: 'POST', url: `/api/v1/games/${id}/leave/confirm`, headers: p.headers, payload: { confirmationCode: ask.json().confirmationCode } });
-    }
-    return players;
-  }
-
-  it('stay off the main leaderboard, and show under scope=sandbox', async () => {
-    const w = world();
-    const [, , winner] = await played(w, { sandbox: true }, ['Sa', 'Sb', 'Sc']);
-    expect((await board(w, winner!)).total).toBe(0);
-    expect((await board(w, winner!, '?scope=real')).total).toBe(0);
-    const sandbox = await board(w, winner!, '?scope=sandbox');
-    expect(sandbox.entries.map((e: { name: string; points: number }) => [e.name, e.points])).toEqual([['Sc', 4], ['Sb', 3], ['Sa', 0]]);
-    expect(sandbox.you).toMatchObject({ name: 'Sc', rank: 1 });
-  });
-
-  it('keep real games out of scope=sandbox, and scope=all adds both', async () => {
-    const w = world();
-    const [, , sandboxWinner] = await played(w, { sandbox: true }, ['Sa', 'Sb', 'Sc']);
-    const [, , realWinner] = await played(w, {}, ['Ra', 'Rb', 'Rc']);
-    expect((await board(w, realWinner!)).entries.map((e: { name: string }) => e.name)).toEqual(['Rc', 'Rb', 'Ra']);
-    expect((await board(w, realWinner!, '?scope=sandbox')).entries.map((e: { name: string }) => e.name)).toEqual(['Sc', 'Sb', 'Sa']);
-    expect((await board(w, realWinner!, '?scope=all')).total).toBe(6);
-    expect((await board(w, sandboxWinner!)).you).toBeNull(); // the sandbox winner has no real row
-  });
-
+describe('the leaderboard scope', () => {
+  // How sandbox results are scored and kept apart is tested with real games against bots in sandboxBots.test.ts,
+  // and per repository in tests/store/leaderboard.test.ts.
   it('refuses a scope that does not exist', async () => {
     const w = world();
     const who = await registerPlayer(w.app);

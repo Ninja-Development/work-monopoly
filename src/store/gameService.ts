@@ -1,4 +1,7 @@
 import type { LeaderboardScope } from './leaderboard.js';
+import { BOT_NAMES, BOT_PIECES, botId } from '../engine/data/botNames.js';
+import { decide, type Move } from '../../bot/src/decide.js';
+import type { TradeAssets as BotAssets } from '../../bot/src/types.js';
 import { randomUUID } from 'node:crypto';
 import {
   EngineError,
@@ -25,6 +28,8 @@ import {
   updateCountdown,
   waitingOn,
   type Action,
+  type ActionType,
+  type TradeAssets,
   type DeckName,
   type GameEvent,
   type GameOptions,
@@ -98,7 +103,7 @@ export type PublicGameState = Omit<GameState, 'decks'> & {
 
 export interface GameView {
   state: PublicGameState;
-  availableActions: Record<string, string[]>;
+  availableActions: Record<string, ActionType[]>;
   /** Per player: for each property-management action available, the space indices it applies to. */
   actionTargets: Record<string, Record<string, number[]>>;
 }
@@ -136,6 +141,11 @@ export class GameService {
     this.locks.set(gameId, run.catch(() => undefined));
     return run;
   }
+
+  /** Games with a bot move already scheduled, so a burst of changes schedules only one. */
+  private botTimers = new Map<string, () => void>();
+  /** Refused bot moves in a row, per game: a bot that keeps picking something illegal is left alone rather than spun on. */
+  private botFailures = new Map<string, number>();
 
   private async load(id: string): Promise<GameState> {
     const state = await this.repo.get(id);
@@ -188,6 +198,7 @@ export class GameService {
     await this.repo.save(next, joiningPlayerId, records);
     this.arm(next);
     this.publish(next.id, records);
+    if (next.options.sandbox) this.scheduleBots(next);
     return { state: next, events: all };
   }
 
@@ -345,6 +356,8 @@ export class GameService {
   stop() {
     this.cancelSweep?.();
     this.cancelSweep = null;
+    for (const cancel of this.botTimers.values()) cancel();
+    this.botTimers.clear();
   }
 
   async recover(): Promise<void> {
@@ -354,6 +367,7 @@ export class GameService {
         if (!game) continue;
         if (this.applyDueNow(game)) await this.tick(id);
         else this.arm(game);
+        if (game.options.sandbox) this.scheduleBots(game); // a restart must not leave a bot game waiting for a move nobody will make
       }
     }
     this.startSweeping();
@@ -544,8 +558,9 @@ export class GameService {
       // can simply ask again and carry on. Nothing changes, so there are no events.
       if (current) return { playerId: player.id, rejoined: true, ...this.view(game), events: [] as GameEvent[] };
       const { state: seated } = addPlayer(game, player.name, piece, player.id); // also refuses a second seat, and a full or started room
-      const roster = this.settleRoster(seated, 'joined');
-      const committed = await this.commit(roster.state, [{ type: 'player_joined', playerId: player.id, name: player.name }, ...roster.events], player.id);
+      const withBots = this.seatBots(seated);
+      const roster = this.settleRoster(withBots.state, 'joined');
+      const committed = await this.commit(roster.state, [{ type: 'player_joined', playerId: player.id, name: player.name }, ...withBots.events, ...roster.events], player.id);
       return { playerId: player.id, rejoined: false, ...this.view(committed.state), events: committed.events };
     });
   }
@@ -653,6 +668,94 @@ export class GameService {
     });
   }
 
+  // ---- Built-in bots (sandbox rooms) ----
+
+  /**
+   * Fills a sandbox room with its bots when the first person sits down. Bots are seated by the engine, not
+   * registered: they have no token and cannot be reached over the API. Seating them only once keeps a second
+   * human joining later from getting more.
+   */
+  private seatBots(game: GameState): ActionResult {
+    const { sandbox, bots, maxPlayers } = game.options;
+    if (!sandbox || bots <= 0 || game.players.some((p) => p.bot)) return { state: game, events: [] };
+    let state = game;
+    const events: GameEvent[] = [];
+    const taken = new Set(game.players.map((p) => p.name.toLowerCase()));
+    const pieces = BOT_PIECES.filter((piece) => !game.players.some((p) => p.token === piece));
+    // Never more than the room has seats for, and never a name or piece a human already has
+    const names = BOT_NAMES.map((n) => `Bot ${n}`).filter((n) => !taken.has(n.toLowerCase()));
+    for (let i = 0; i < Math.min(bots, maxPlayers - game.players.length) && i < names.length; i++) {
+      const name = names[i]!;
+      state = addPlayer(state, name, pieces[i] ?? `bot${i + 1}`, botId(name), true).state;
+      events.push({ type: 'player_joined', playerId: botId(name), name });
+    }
+    return { state, events };
+  }
+
+  /** The bots in a game that can still act. */
+  private liveBots(game: GameState) {
+    return game.players.filter((p) => p.bot && !p.bankrupt && !p.left);
+  }
+
+  /** Arranges for the bots to look at the game after their pause. Called after every change to a sandbox game. */
+  private scheduleBots(game: GameState) {
+    const id = game.id;
+    if (this.botTimers.has(id) || game.phase === 'finished') return;
+    if (this.liveBots(game).length === 0 && !game.players.some((p) => p.bot)) return;
+    this.botTimers.set(
+      id,
+      this.schedule(() => {
+        this.botTimers.delete(id);
+        void this.botStep(id).catch(() => undefined);
+      }, game.options.botDelayMs),
+    );
+  }
+
+  /** Whether a person is still in the game: a room with only bots left in it has no reason to go on. */
+  private hasHuman(game: GameState): boolean {
+    return game.players.some((p) => !p.bot && !p.left && !p.bankrupt);
+  }
+
+  /**
+   * One bot move. Each change to a sandbox game schedules the next step, so the bots play on until
+   * it is somebody else's move. They use the same `act` as a person, so every rule and timer applies to them.
+   */
+  private async botStep(gameId: string): Promise<void> {
+    const game = await this.repo.get(gameId);
+    if (!game || !game.options.sandbox || game.phase === 'finished') return;
+    if (!this.hasHuman(game)) {
+      // Everybody who came to test has gone: end the room instead of letting the bots play each other for nobody.
+      await this.withLock(gameId, async () => {
+        const now = await this.repo.get(gameId);
+        if (now && now.phase !== 'finished' && !this.hasHuman(now)) {
+          const result = abortGame(now);
+          await this.commit(result.state, result.events);
+        }
+      });
+      return;
+    }
+    if (game.phase === 'lobby') return;
+    const view = this.view(game);
+    for (const bot of this.liveBots(game)) {
+      const move = decide(view, bot.id);
+      if (!move) continue;
+      try {
+        await this.act(gameId, bot.id, toAction(move));
+        this.botFailures.delete(gameId);
+      } catch (e) {
+        if (!(e instanceof EngineError)) throw e;
+        // The picture was stale (a timer fired, say). Look again, but give up on a game where it keeps happening.
+        const failures = (this.botFailures.get(gameId) ?? 0) + 1;
+        this.botFailures.set(gameId, failures);
+        if (failures < 5) {
+          const fresh = await this.repo.get(gameId);
+          if (fresh) this.scheduleBots(fresh);
+        }
+      }
+      return; // the change schedules the next step
+    }
+  }
+
   // ---- Organiser tools: what the admin API calls. Nothing here is reachable with a player token. ----
 
   /** Counts for the dashboard's front page. */
@@ -743,3 +846,28 @@ export class GameService {
     return { scope, clearedResults: await this.repo.clearResults(scope) };
   }
 }
+
+/** The engine action a bot's chosen move stands for. */
+function toAction(move: Move): Action {
+  switch (move.type) {
+    case 'roll': return { type: 'roll_dice' };
+    case 'use_jail_card': return { type: 'use_jail_card' };
+    case 'buy': return { type: 'buy_property' };
+    case 'decline': return { type: 'decline_property' };
+    case 'bid': return { type: 'auction_bid', amount: move.amount };
+    case 'pass_auction': return { type: 'auction_pass' };
+    case 'pay_debt': return { type: 'pay_debt' };
+    case 'sell_building': return { type: 'sell_building', spaceIndex: move.spaceIndex };
+    case 'mortgage': return { type: 'mortgage_property', spaceIndex: move.spaceIndex };
+    case 'unmortgage': return { type: 'unmortgage_property', spaceIndex: move.spaceIndex };
+    case 'build': return { type: 'build', spaceIndex: move.spaceIndex };
+    case 'declare_bankruptcy': return { type: 'declare_bankruptcy' };
+    case 'end_turn': return { type: 'end_turn' };
+    case 'propose_trade': return { type: 'propose_trade', toPlayerId: move.offer.toPlayerId, give: asAssets(move.offer.give), receive: asAssets(move.offer.receive) };
+    case 'accept_trade': return { type: 'accept_trade', tradeId: move.tradeId };
+    case 'reject_trade': return { type: 'reject_trade', tradeId: move.tradeId };
+  }
+}
+
+/** The bot's trade assets use plain strings for deck names; the engine checks them when the trade is proposed. */
+const asAssets = (a: BotAssets): TradeAssets => ({ ...a, jailCards: a.jailCards as DeckName[] });

@@ -17,6 +17,7 @@ export const DEFAULT_OPTIONS: GameOptions = {
   rollOffForFirstTurn: true,
   sandbox: false,
   bots: 0,
+  botDelayMs: 250,
 };
 
 export const BANK_SUPPLY = { houses: 32, hotels: 12 } as const;

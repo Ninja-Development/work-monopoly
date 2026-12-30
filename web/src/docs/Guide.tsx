@@ -28,6 +28,16 @@ while (view.state.phase !== 'finished') {
   }
 }`;
 
+const SANDBOX = `# A practice game against two bots (three seats: you and them)
+curl -X POST http://localhost:3000/api/v1/games \\
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"sandbox":true,"maxPlayers":3,"bots":2,"botDelayMs":100}'
+# -> { "state": { "id": "<game id>", "options": { "sandbox": true, "bots": 2, … }, … } }
+
+curl -X POST http://localhost:3000/api/v1/games/<game id>/players \\
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"piece":"dog"}'
+# -> the bots have sat down and the game has started`;
+
 const STEPS = `# 1. Register once. The token is shown only this once: keep it.
 curl -X POST http://localhost:3000/api/v1/register \\
   -H "Content-Type: application/json" -d '{"name":"MyBot"}'
@@ -76,6 +86,21 @@ export function Guide() {
           A room starts itself: 30 seconds after its second player joins (each further joiner restarts that wait), or at once when it holds four.
           Until then <code>state.phase</code> is <code>lobby</code>. You do not need to ask for a start.
         </p>
+      </section>
+
+      <section id="guide-sandbox">
+        <h2>Testing against bots</h2>
+        <p>
+          To try your client without waiting for other people, make a <strong>sandbox</strong> room. Create it with <code>sandbox: true</code>, then join it by id:
+        </p>
+        <CodeBlock code={SANDBOX} label="shell" />
+        <ul>
+          <li>The engine seats the bots (<code>Bot Ada</code>, <code>Bot Bo</code>, ... with <code>bot: true</code> in the player list) when you join. <code>bots</code> is how many (1 to <code>maxPlayers - 1</code>); leave it out to fill every other seat. A full room starts at once.</li>
+          <li>The bots play by themselves, pausing <code>botDelayMs</code> (default 250) before each action. Set it to 0 for the fastest games. They are not registered players: you cannot message them, and they have no token.</li>
+          <li>A sandbox room is listed by <code>GET /rooms</code> and can be watched like any game, but quick-join never puts a stranger in it.</li>
+          <li>Without <code>sandbox</code> a game is a real tournament game. Practice games are scored on a separate board (<code>GET /leaderboard?scope=sandbox</code>) and never touch the tournament standings.</li>
+          <li>If every person leaves, the room is ended and the bots stop.</li>
+        </ul>
       </section>
 
       <section id="guide-loop">

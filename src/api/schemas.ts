@@ -27,9 +27,12 @@ export const createBody = z
     sandbox: z.boolean().optional(),
     /** Bot seats in a sandbox room, 1 to maxPlayers - 1. Default: every seat but yours. Only with sandbox. */
     bots: z.number().int().min(1).max(7).optional(),
+    /** Milliseconds a bot pauses before each action, 0 to 10000. Default 250. Only with sandbox. */
+    botDelayMs: z.number().int().min(0).max(10_000).optional(),
   })
   .superRefine((o, ctx) => {
     if (o.bots !== undefined && !o.sandbox) ctx.addIssue({ code: 'custom', path: ['bots'], message: 'bots can only be asked for in a sandbox room (set sandbox: true)' });
+    if (o.botDelayMs !== undefined && !o.sandbox) ctx.addIssue({ code: 'custom', path: ['botDelayMs'], message: 'botDelayMs only applies in a sandbox room (set sandbox: true)' });
     // The room must keep a seat for the person who created it
     if (o.bots !== undefined && o.bots > (o.maxPlayers ?? DEFAULT_OPTIONS.maxPlayers) - 1) ctx.addIssue({ code: 'custom', path: ['bots'], message: 'bots must leave a seat free for you: at most maxPlayers - 1' });
   })

@@ -109,7 +109,7 @@ export function startGame(state: GameState, random: RandomSource = systemRandom)
 export function restartGame(state: GameState, random: RandomSource = systemRandom): ActionResult {
   if (state.phase === 'lobby' || state.phase === 'finished') throw new EngineError('INVALID_PHASE', state.phase === 'lobby' ? 'The game has not started yet' : 'A finished game cannot be restarted');
   let fresh: GameState = { ...createGame(state.options, state.id), eventSeq: state.eventSeq };
-  for (const p of state.players.filter((x) => !x.left)) fresh = addPlayer(fresh, p.name, p.token, p.id).state;
+  for (const p of state.players.filter((x) => !x.left)) fresh = addPlayer(fresh, p.name, p.token, p.id, p.bot).state;
   const started = startGame(fresh, random); // throws NOT_ENOUGH_PLAYERS if too few remain
   return { state: started.state, events: [{ type: 'game_restarted' }, ...started.events] };
 }
@@ -124,7 +124,7 @@ export function abortGame(state: GameState): ActionResult {
 }
 
 /** `id` is the player's registered identity; tests may omit it to get a fresh one. */
-export function addPlayer(state: GameState, name: string, token: string, id: string = randomUUID()): { state: GameState; player: Player } {
+export function addPlayer(state: GameState, name: string, token: string, id: string = randomUUID(), bot = false): { state: GameState; player: Player } {
   if (state.phase !== 'lobby') throw new EngineError('INVALID_PHASE', 'Players can only join before the game starts');
   if (state.players.some((p) => p.id === id)) throw new EngineError('ALREADY_IN_GAME', 'You have already joined this game');
   if (state.players.length >= state.options.maxPlayers) throw new EngineError('GAME_FULL', `This room takes at most ${state.options.maxPlayers} players`);
@@ -141,6 +141,7 @@ export function addPlayer(state: GameState, name: string, token: string, id: str
     bankrupt: false,
     left: false,
     missedTurns: 0,
+    bot,
   };
   return { state: { ...state, players: [...state.players, player] }, player };
 }

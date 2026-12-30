@@ -6,6 +6,7 @@ import { bodySchema, curlFor, deref, endpoints, exampleOf, isEventModel, typePar
 const GUIDE_SECTIONS: [id: string, title: string][] = [
   ['guide-overview', 'Overview'],
   ['guide-quickstart', 'Quick start'],
+  ['guide-sandbox', 'Testing against bots'],
   ['guide-loop', 'The game loop'],
   ['guide-phases', 'Phases'],
   ['guide-actions', 'Actions and calls'],

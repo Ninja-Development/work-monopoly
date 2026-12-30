@@ -1,5 +1,7 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  // rootDir is the repository root because the sandbox bots reuse the decision code in bot/src (pure functions, no I/O),
+  // so the output keeps the same layout: dist/src/index.js is the server.
+  "compilerOptions": { "rootDir": ".", "outDir": "dist" },
   "include": ["src"]
 }

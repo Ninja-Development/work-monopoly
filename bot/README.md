@@ -2,6 +2,8 @@
 
 A Node.js bot that plays the game through the engine's HTTP API (`/api/v1`, described in `../docs/openapi.json`). It is a client like any other: it imports nothing from the engine, so it can only do what the API allows. It never needs to know a rule, because every response says which actions are legal (`availableActions` and `actionTargets`) and the bot only ever picks from those.
 
+The engine's own sandbox bots (a room created with `sandbox: true`) reuse this package's decision code: `src/decide.ts`, `bidding.ts`, `trading.ts` and `board.ts` are pure functions that the engine imports directly, so changing how this bot plays changes how the sandbox bots play. Keep those files free of I/O and of imports from the engine.
+
 ## Run
 1. Start the engine from the project root: `npm run dev` (it listens on port 3000).
 2. In this folder: `npm install`, then `npm start`.

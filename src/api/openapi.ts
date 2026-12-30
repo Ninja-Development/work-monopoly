@@ -65,7 +65,7 @@ const components: Record<string, Json> = {
   },
   Player: {
     type: 'object',
-    required: ['id', 'name', 'token', 'cash', 'position', 'inJail', 'jailTurns', 'getOutOfJailCards', 'buildingCredits', 'bankrupt', 'left', 'missedTurns'],
+    required: ['id', 'name', 'token', 'cash', 'position', 'inJail', 'jailTurns', 'getOutOfJailCards', 'buildingCredits', 'bankrupt', 'left', 'missedTurns', 'bot'],
     properties: {
       id: str, name: str, token: { ...str, description: 'The piece the player chose (for example "dog").' },
       cash: { ...int, description: 'Whole dollars.' }, position: { ...int, minimum: 0, maximum: 39 },
@@ -74,6 +74,7 @@ const components: Record<string, Json> = {
         type: 'object', required: ['houses', 'hotels'], properties: { houses: int, hotels: int },
         description: 'Buildings won in a shortage auction and not yet placed. `build` spends a credit instead of cash.',
       },
+      bot: { type: 'boolean', description: 'One of the engine\'s built-in bots (sandbox rooms only). The engine plays for it; there is nothing to send on its behalf.' },
       bankrupt: { type: 'boolean', description: 'Out of the game (true as well if the player left).' },
       missedTurns: { ...int, description: 'Timeouts in a row (see the `forfeitAfterTimeouts` option). Reset when the player acts.' },
       left: { type: 'boolean', description: 'The player left the game (a forfeit) rather than going bankrupt.' },
@@ -140,9 +141,10 @@ const components: Record<string, Json> = {
     properties: {
       id: str, phase: { enum: [...PHASES] },
       options: {
-        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts', 'tradeSeconds', 'rollOffForFirstTurn', 'sandbox', 'bots'],
+        type: 'object', required: ['startingCash', 'freeParkingJackpot', 'auctionsEnabled', 'maxPlayers', 'startCountdownSeconds', 'autoStart', 'auctionTurnSeconds', 'turnSeconds', 'debtSeconds', 'forfeitAfterTimeouts', 'tradeSeconds', 'rollOffForFirstTurn', 'sandbox', 'bots', 'botDelayMs'],
         properties: {
-          sandbox: { type: 'boolean', description: 'A practice room for testing a client against bots. False (the default) means a real, tournament game. Sandbox results are tagged and stay off the main leaderboard (see `scope` on GET /leaderboard). A sandbox room is listed and watchable like any other, but quick-join never matches a stranger into it.' },
+          sandbox: { type: 'boolean', description: 'A practice room for testing a client against bots. False (the default) means a real, tournament game. Sandbox results are tagged and stay off the main leaderboard (see `scope` on GET /leaderboard). A sandbox room is listed and watchable like any other, but quick-join never matches a stranger into it. The bots sit down (as players with `bot: true`) when the first person joins, and play on their own with a pause of `botDelayMs` before each action; the room is ended if every person leaves.' },
+          botDelayMs: { ...int, description: 'How long a built-in bot pauses before each action, in milliseconds (default 250), so a game can be watched or tested at a steady pace. 0 = as fast as the server can.' },
           bots: { ...int, description: 'Seats the engine fills with bots: 0 unless `sandbox`, then 1 to maxPlayers - 1 (default: every seat but the creator\'s).' },
           rollOffForFirstTurn: { type: 'boolean', description: 'Everyone rolls at the start and the highest total goes first (a `turn_order_decided` event reports it). When false the first player to join goes first.' },
           auctionTurnSeconds: { ...int, description: 'How long a bidder has to bid or pass before being passed automatically. 0 = no limit.' },
@@ -416,7 +418,7 @@ export const ROUTES: Route[] = [
   { method: 'get', path: '/api/v1/leaderboard', summary: 'The leaderboard', description: 'Players ranked by points over finished games: 4 for 1st, 3 for 2nd, 2 for 3rd and 0 for last, whatever the number of players (so 2nd in a two-player game earns nothing). Ties on points are broken by wins, then by fewer games. One row per player id, so a player can never appear twice. Only games played to the end count: a game that is deleted before it finishes scores nothing. By default only real games count; `scope=sandbox` ranks the practice games against bots and `scope=all` both.', tag: 'Players', auth: true, query: leaderboardQuery, success: { status: '200', schema: 'Leaderboard' } },
   { method: 'post', path: '/api/v1/me/token', summary: 'Replace my token', description: 'Issues a new token and invalidates the current one immediately. Use it if you think the token leaked. Store the new one before doing anything else: it is shown once.', tag: 'Players', auth: true, success: { status: '200', schema: 'TokenRotation' } },
   { method: 'get', path: '/api/v1/openapi.json', summary: 'This OpenAPI document', tag: 'Meta' },
-  { method: 'post', path: '/api/v1/games', summary: 'Create a room', description: 'A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules). Set `sandbox: true` to make a practice room for testing a client against bots (optionally `bots`: how many); without it the game is a real tournament game.', tag: 'Games', auth: true, body: createBody, bodyRequired: false, success: { status: '201', schema: 'GameView' } },
+  { method: 'post', path: '/api/v1/games', summary: 'Create a room', description: 'A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules). Set `sandbox: true` to make a practice room: the engine seats built-in bots (optionally `bots`: how many, and `botDelayMs`: their pause) for you to test a client against; without it the game is a real tournament game.', tag: 'Games', auth: true, body: createBody, bodyRequired: false, success: { status: '201', schema: 'GameView' } },
   { method: 'get', path: '/api/v1/games/:id', summary: 'Get the full state and every player\'s available actions', tag: 'Games', auth: true, success: { status: '200', schema: 'GameView' } },
   { method: 'post', path: '/api/v1/games/:id/players', summary: 'Join a game', description: 'Joins as the registered player; the name comes from registration and the body only picks a board piece. Only possible in the lobby. A player is in only one unfinished game at a time (going bankrupt, being removed for inactivity, leaving, or the game finishing, frees them); joining another is ALREADY_IN_GAME, and the message names the game you are in. Joining the game you are already seated in is a rejoin, not an error: 200 with `rejoined: true` and your current state. Lost your place after a crash? `GET /me` gives `activeGameId`.', tag: 'Games', auth: true, rejects: 'join', body: joinBody, success: { status: '201', schema: 'JoinResult' } },
   act('roll', 'Roll the dice', 'Moves the token and resolves the landing. In jail this is the roll for doubles.'),
