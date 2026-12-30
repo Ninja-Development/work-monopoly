@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bot manager</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <h1>Bot manager</h1>
+      <span id="who" class="muted"></span>
+      <span id="status" class="pill">…</span>
+    </div>
+    <nav>
+      <button data-tab="play" class="tab">Play</button>
+      <button data-tab="compare" class="tab">Compare strategies</button>
+      <button data-tab="stats" class="tab">Results &amp; statistics</button>
+    </nav>
+    <div class="actions">
+      <button id="resume" class="primary" hidden>Resume</button>
+      <button id="stop" hidden>Stop</button>
+      <button id="leave" class="danger" hidden>Leave game</button>
+    </div>
+  </header>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <!-- Before a game -->
+  <main data-panel="play" id="setup">
+    <section class="card">
+      <h2><span class="step">1</span> Set up your bot</h2>
+      <p class="muted">Saved as you change it, and locked once a game starts.</p>
+      <form id="settings">
+        <fieldset>
+          <legend>Identity</legend>
+          <label>Bot name <input name="name" maxlength="40" required></label>
+          <label>Piece <input name="piece" maxlength="20" required></label>
+          <label>Engine address <input name="engineUrl" type="url" required></label>
+        </fieldset>
+        <fieldset>
+          <legend>Strategy</legend>
+          <label>Cash reserve ($) <input name="strategy.cashReserve" type="number" min="0" max="5000" required></label>
+          <label>Auction aggression <input name="strategy.aggression" type="number" min="0.1" max="3" step="0.1" required></label>
+          <label>Build up to (5 = hotel) <input name="strategy.buildUpTo" type="number" min="0" max="5" required></label>
+          <label>In jail
+            <select name="strategy.jail">
+              <option value="auto">Leave early, stay late</option>
+              <option value="leave">Always try to leave</option>
+              <option value="stay">Stay and roll</option>
+            </select>
+          </label>
+          <label class="check"><input name="strategy.trading" type="checkbox"> Offer to buy properties that complete a set</label>
+        </fieldset>
+        <details>
+          <summary>Speed and repeat</summary>
+          <fieldset>
+            <label>Bot's move delay (ms) <input name="moveDelayMs" type="number" min="0" max="10000" required></label>
+            <label>Practice opponents' delay (ms) <input name="opponentDelayMs" type="number" min="0" max="10000" required></label>
+            <label class="check"><input name="keepPlaying" type="checkbox"> Play another game when one ends</label>
+            <label>Stop after games (0 = never) <input name="maxGames" type="number" min="0" required></label>
+          </fieldset>
+        </details>
+        <p id="saved" class="muted" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Start a game</h2>
+      <p id="lobby-note" class="muted">Loading…</p>
+      <div class="choices">
+        <div class="choice featured">
+          <h3>Practice</h3>
+          <p class="muted">Against the engine's own bots.</p>
+          <label>Opponents <select id="opponents"><option>1</option><option>2</option><option selected>3</option></select></label>
+          <button id="practice" class="primary">Start practice game</button>
+        </div>
+        <div class="choice">
+          <h3>Tournament</h3>
+          <p class="muted">Counts on the leaderboard.</p>
+          <label>Seats <select id="seats"><option>2</option><option>3</option><option selected>4</option></select></label>
+          <div class="actions">
+            <button id="create">Create room</button>
+            <button id="quick">Quick join</button>
+          </div>
+        </div>
+      </div>
+      <h3>Open rooms</h3>
+      <div class="scroll"><table><thead><tr><th>Players</th><th>Seats</th><th>Kind</th><th>Starts</th><th></th></tr></thead><tbody id="rooms"></tbody></table></div>
+      <form id="join" class="actions">
+        <input id="game-id" required maxlength="100" placeholder="Game id" aria-label="Game id">
+        <button>Join by id</button>
+      </form>
+      <p class="muted">A room starts itself once two or more players are in it.</p>
+    </section>
+  </main>
+
+  <!-- During a game -->
+  <main data-panel="play" id="live">
+    <section class="card">
+      <div class="title">
+        <h2 id="summary">Game</h2>
+        <button id="new-game" hidden>Set up a new game</button>
+      </div>
+      <p id="playing-with" class="chips"></p>
+      <div id="board">
+        <div id="centre">
+          <div class="now"><p id="turn"></p><div id="dice" role="img"></div></div>
+          <ul id="players"></ul>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Activity</h2>
+      <ol id="log"></ol>
+    </section>
+  </main>
+
+  <main data-panel="compare" class="single">
+    <section class="card">
+      <h2>Compare strategy settings</h2>
+      <p class="muted">Plays practice games at full speed, taking turns between the values of one setting. Your other settings stay as saved. For long batches, start the engine with <code>RATE_LIMIT_REQUESTS_PER_MINUTE=0</code>, or it will make the bot wait.</p>
+      <form id="batch" class="actions">
+        <label>Setting <select id="batch-setting">
+          <option value="cashReserve">Cash reserve</option>
+          <option value="aggression">Auction aggression</option>
+          <option value="buildUpTo">Build up to</option>
+          <option value="trading">Offer to buy</option>
+          <option value="jail">In jail</option>
+        </select></label>
+        <label>Values <input id="batch-values" required value="0, 150, 400"></label>
+        <label>Games per value <input id="batch-games" type="number" min="1" max="500" value="50" required></label>
+        <label>Opponents <select id="batch-opponents"><option selected>1</option><option>2</option><option>3</option></select></label>
+        <button id="batch-run" class="primary">Run batch</button>
+        <button type="button" id="batch-stop" disabled>Stop batch</button>
+      </form>
+      <progress id="batch-bar" value="0" max="1" hidden></progress>
+      <p id="batch-progress" class="muted"></p>
+      <div id="batch-results" class="scroll"></div>
+    </section>
+  </main>
+
+  <main data-panel="stats" class="single">
+    <div id="tiles"></div>
+    <section class="card">
+      <h2>Recent games</h2>
+      <div class="scroll"><table><thead><tr><th>Seen</th><th>Kind</th><th>Status</th><th>Place</th><th>Points</th><th>Minutes</th><th>Winner</th></tr></thead><tbody id="history"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="title">
+        <h2>Leaderboard</h2>
+        <div class="actions"><select id="scope"><option value="real">Tournament</option><option value="sandbox">Practice</option></select><button id="refresh">Show</button></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Rank</th><th>Name</th><th>Points</th><th>Games</th><th>Wins</th></tr></thead><tbody id="leaderboard"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="title"><h2>Statistics</h2><button id="stats-refresh">Refresh</button></div>
+      <p class="muted">Small numbers of games prove little: check the counts before changing strategy. The tables about all players use only games that reached a winner; the engine ends most practice games when the bot goes out, so practice games there lean towards ones the bot did well in.</p>
+      <h3>The bot's record</h3><div id="stats-overall" class="scroll"></div>
+      <h3>By strategy (as set when each game began)</h3><div id="stats-byStrategy" class="scroll"></div>
+      <h3>By turn order (all players)</h3><div id="stats-byTurnOrder" class="scroll"></div>
+      <h3>Win rate of players who built, by colour group</h3><div id="stats-built" class="scroll"></div>
+      <h3>Properties (all players)</h3><div id="stats-properties" class="scroll"></div>
+    </section>
+  </main>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
