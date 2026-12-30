@@ -20,7 +20,7 @@ export const ERRORS: ErrorInfo[] = [
   { code: 'TRADE_NOT_FOUND', status: 404, meaning: 'No open trade has that id. It may have been answered, withdrawn or expired.' },
   { code: 'NOT_YOUR_TURN', status: 409, meaning: 'The action belongs to the player whose turn it is, and that is not you.' },
   { code: 'NAME_TAKEN', status: 409, meaning: 'Another player already registered that name (case and spacing are ignored).' },
-  { code: 'ALREADY_IN_GAME', status: 409, meaning: 'You already hold a seat here, or are in another unfinished game. One at a time.' },
+  { code: 'ALREADY_IN_GAME', status: 409, meaning: 'You are in another unfinished game (GET /me says which). One at a time. Joining the game you are already in is not an error: it is a rejoin.' },
   { code: 'LEAVE_NOT_CONFIRMED', status: 409, meaning: 'The leave confirmation code is wrong, used or older than 60 seconds. Ask again.' },
   { code: 'INVALID_PHASE', status: 422, meaning: 'The game is not in a phase where that action is allowed. Check availableActions.' },
   { code: 'INSUFFICIENT_FUNDS', status: 422, meaning: 'You cannot afford it: a purchase, a fine, a building, or a bid above your cash.' },

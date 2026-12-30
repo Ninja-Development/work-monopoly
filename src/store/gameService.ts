@@ -538,12 +538,15 @@ export class GameService {
       const game = countdownDue(found, this.now()) ? startGame(found, this.random).state : found;
       const current = await this.activeGame(player.id);
       if (current && current.id !== gameId) {
-        throw new EngineError('ALREADY_IN_GAME', `You are already playing in game ${current.id}; finish it (or go bankrupt) before joining another`);
+        throw new EngineError('ALREADY_IN_GAME', `You are already playing in game ${current.id}; finish it (or go bankrupt) before joining another. GET /me shows it.`);
       }
+      // Joining the game you are already in is a rejoin, not an error: a client that crashed or lost its connection
+      // can simply ask again and carry on. Nothing changes, so there are no events.
+      if (current) return { playerId: player.id, rejoined: true, ...this.view(game), events: [] as GameEvent[] };
       const { state: seated } = addPlayer(game, player.name, piece, player.id); // also refuses a second seat, and a full or started room
       const roster = this.settleRoster(seated, 'joined');
       const committed = await this.commit(roster.state, [{ type: 'player_joined', playerId: player.id, name: player.name }, ...roster.events], player.id);
-      return { playerId: player.id, ...this.view(committed.state), events: committed.events };
+      return { playerId: player.id, rejoined: false, ...this.view(committed.state), events: committed.events };
     });
   }
 
@@ -554,6 +557,9 @@ export class GameService {
   async quickJoin(player: RegisteredPlayer, piece: string, newRoomOptions: Partial<GameOptions> = {}) {
     return this.withLock('quick-join', () =>
       this.withLock(`player:${player.id}`, async () => {
+        // Already in an unfinished game: that is the one room you may be in, so quick-join takes you back to it.
+        const current = await this.activeGame(player.id);
+        if (current) return { roomCreated: false, rejoined: true, playerId: player.id, ...this.view(current), events: [] as GameEvent[] };
         // Every room is listed, but a sandbox room is somebody's test bench: a stranger is never matched into it
         for (const room of (await this.rooms()).filter((r) => !r.sandbox)) {
           try {

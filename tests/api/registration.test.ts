@@ -86,14 +86,15 @@ describe.each([
     expect((await post(app, `/api/v1/games/${id}/players`, ann.headers, {})).statusCode).toBe(400); // piece required
   });
 
-  it('refuses a second seat in the same game', async () => {
+  it('does not seat anyone twice: asking again is a rejoin', async () => {
     const app = make();
     const id = (await newGame(app)).state.id;
     const ann = await registerPlayer(app, 'Ann');
     await post(app, `/api/v1/games/${id}/players`, ann.headers, { piece: 'dog' });
     const again = await post(app, `/api/v1/games/${id}/players`, ann.headers, { piece: 'car' });
-    expect(again.statusCode).toBe(409);
-    expect(again.json().error.code).toBe('ALREADY_IN_GAME');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ rejoined: true, events: [], playerId: ann.playerId });
+    expect(again.json().state.players[0].token).toBe('dog'); // the piece they asked for the second time is ignored
     const view = (await app.inject({ url: `/api/v1/games/${id}`, headers: ann.headers })).json();
     expect(view.state.players).toHaveLength(1);
   });

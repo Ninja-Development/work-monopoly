@@ -127,7 +127,8 @@ function registerSecuredRoutes(app: FastifyInstance, svc: GameService) {
   app.get('/api/v1/rooms', async () => ({ rooms: await svc.rooms() }));
   app.post('/api/v1/rooms/quick-join', async (req, reply) => {
     const { piece } = joinBody.parse(req.body);
-    return reply.status(201).send(await svc.quickJoin(req.player, piece));
+    const joined = await svc.quickJoin(req.player, piece);
+    return reply.status(joined.rejoined ? 200 : 201).send(joined);
   });
 
   app.post('/api/v1/games/:id/leave', async (req) => svc.requestLeave(idParams.parse(req.params).id, req.player.id));
@@ -140,7 +141,8 @@ function registerSecuredRoutes(app: FastifyInstance, svc: GameService) {
   app.post('/api/v1/games/:id/players', async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const { piece } = joinBody.parse(req.body);
-    return reply.status(201).send(await svc.join(id, req.player, piece));
+    const joined = await svc.join(id, req.player, piece);
+    return reply.status(joined.rejoined ? 200 : 201).send(joined); // 200: already seated here, nothing changed
   });
 
   // Actions that take no payload

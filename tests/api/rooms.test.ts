@@ -228,13 +228,15 @@ describe('rooms: listing and quick join', () => {
     expect((await list(w, a!)).map((r) => r.id)).toEqual([open]);
   });
 
-  it('keeps the one-game-at-a-time rule', async () => {
+  it('keeps the one-game-at-a-time rule: quick-join again returns the room you are in', async () => {
     const w = world();
     const a = await registerPlayer(w.app);
-    await quick(w, a);
+    const first = await quick(w, a);
     const again = await quick(w, a);
-    expect(again.statusCode).toBe(409);
-    expect(again.json().error.code).toBe('ALREADY_IN_GAME');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ rejoined: true, roomCreated: false });
+    expect(again.json().state.id).toBe(first.json().state.id);
+    expect(again.json().state.players).toHaveLength(1);
     expect((await w.app.inject({ method: 'POST', url: '/api/v1/rooms/quick-join', headers: a.headers, payload: {} })).statusCode).toBe(400);
     expect((await w.app.inject({ url: '/api/v1/rooms' })).statusCode).toBe(401);
   });

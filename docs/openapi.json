@@ -652,7 +652,7 @@
     "/api/v1/games/{id}/players": {
       "post": {
         "summary": "Join a game",
-        "description": "Joins as the registered player; the name comes from registration and the body only picks a board piece. Only possible in the lobby. A player can hold one seat per game, and be in only one unfinished game at a time (going bankrupt, or the game finishing, frees them).",
+        "description": "Joins as the registered player; the name comes from registration and the body only picks a board piece. Only possible in the lobby. A player is in only one unfinished game at a time (going bankrupt, being removed for inactivity, leaving, or the game finishing, frees them); joining another is ALREADY_IN_GAME, and the message names the game you are in. Joining the game you are already seated in is a rejoin, not an error: 200 with `rejoined: true` and your current state. Lost your place after a crash? `GET /me` gives `activeGameId`.",
         "tags": [
           "Games"
         ],
@@ -693,6 +693,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Already seated in this game (rejoined: true). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinResult"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
@@ -2691,7 +2701,7 @@
     "/api/v1/rooms/quick-join": {
       "post": {
         "summary": "Join the fullest open room, or a new one",
-        "description": "Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. Same rules as joining: one unfinished game at a time.",
+        "description": "Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. One unfinished game at a time: if you are already in one, this returns it (200, `rejoined: true`) instead of seating you somewhere else.",
         "tags": [
           "Rooms"
         ],
@@ -2722,6 +2732,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Already seated in this game (rejoined: true). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickJoinResult"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
@@ -7658,9 +7678,14 @@
             "type": "object",
             "required": [
               "playerId",
+              "rejoined",
               "events"
             ],
             "properties": {
+              "rejoined": {
+                "type": "boolean",
+                "description": "True (with HTTP 200) when you were already seated in this game and nothing changed: the way back in after a crash or lost connection. `events` is then empty."
+              },
               "playerId": {
                 "type": "string",
                 "description": "Your player id in this game (the same as your registered id)."
