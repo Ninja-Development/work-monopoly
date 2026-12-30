@@ -127,3 +127,19 @@ export interface Registration {
   name: string;
   token: string;
 }
+
+/** One player's total over every game they have finished (from `GET /leaderboard`). */
+export interface LeaderboardEntry {
+  rank: number;
+  playerId: string;
+  name: string;
+  points: number;
+  games: number;
+  wins: number;
+}
+
+export interface Leaderboard {
+  entries: LeaderboardEntry[];
+  total: number;
+  you: LeaderboardEntry | null;
+}

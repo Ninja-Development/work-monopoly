@@ -1,4 +1,4 @@
-import type { EventFeed, GameSummary, GameView, Registration } from './types';
+import type { EventFeed, GameSummary, GameView, Leaderboard, Registration } from './types';
 
 /** An error the engine reported, in its `{ error: { code, message } }` shape (or a network failure). */
 export class ApiError extends Error {
@@ -42,6 +42,9 @@ export const api = {
   register: (name: string) => call<Registration>('/register', null, { method: 'POST', body: { name } }),
   /** Games being played right now, oldest first. */
   liveGames: (token: string, signal?: AbortSignal) => call<{ games: GameSummary[]; total: number }>('/games', token, signal ? { signal } : {}),
+  /** A page of the all-time standings, best first. */
+  leaderboard: (token: string, limit: number, offset: number, signal?: AbortSignal) =>
+    call<Leaderboard>(`/leaderboard?limit=${limit}&offset=${offset}`, token, signal ? { signal } : {}),
   game: (token: string, id: string) => call<GameView>(`/games/${encodeURIComponent(id)}`, token),
   /** Events after `after`, waiting up to `waitSeconds` for new ones. */
   events: (token: string, id: string, after: number, waitSeconds: number, signal: AbortSignal) =>

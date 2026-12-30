@@ -1,4 +1,4 @@
-# Work Monopoly viewer
+# Monopoly viewer
 
 A web page that shows a game as it is played: the board, the tokens walking round it, the dice, Chance and Community Chest cards as they are drawn, houses and hotels, mortgages, auctions, trades, jail, and a plain-English log. It is read-only (a spectator view). It is an ordinary client of the engine's HTTP API (`/api/v1`, described in `../docs/openapi.json`) and imports nothing from the engine at runtime.
 
@@ -29,6 +29,12 @@ ENGINE_URL=http://localhost:3011 npm run dev
 | `/demo?cash=300` | a different starting cash (a shorter game with less money) |
 
 At most five demo games run at once. They stop when the server stops. The code is `demo/demoGames.ts`.
+
+## Leaderboard
+`http://localhost:5173/#/leaderboard` shows the all-time standings: points, wins, games, win rate and points per game, 25 to a page, refreshed every 20 seconds. The engine records every finished game in its database (`game_results`, kept even after the game itself is cleaned up and across restarts), so the totals accumulate for as long as the database does. With `STORAGE=memory` they last only until the engine stops. Demo games add their bots to the board. The bots have 30 fixed first names (`demo/roster.ts`); each registers once and is reused, so a name has one row however many demos it plays. Their tokens are kept in `demo/bots.json` (git-ignored), and a bot still seated in an unfinished game is skipped until the engine ends that game. To start the board afresh, delete the rows in the engine's `game_results` table (and `demo/bots.json` only if you also reset the engine's players).
+
+## API documentation
+`http://localhost:5173/#/docs` is a guide and reference for people building a bot or client: a quick start, the game loop, phases, which call each available action maps to, every error code, and every endpoint with its parameters, request body, responses and a curl example, followed by every event and model. The reference is built at run time from the engine's own `GET /api/v1/openapi.json`, so it cannot drift from the code; only the guide text (`src/docs/Guide.tsx`, `guideData.ts`) is written by hand, and `tests/docs.test.tsx` fails if it stops matching the committed `docs/openapi.json`. Each entry has an address, for example `#/docs/post-games-id-actions-roll`.
 
 ## How it works
 - `src/useLiveGames.ts` polls `GET /games` (games that have started and not finished) for the list on the left; `src/GameList.tsx` draws it and picks the random one.

@@ -84,7 +84,7 @@ Points are awarded when a game finishes: **4** for 1st, **3** for 2nd, **2** for
 
   | Variable | Default | Limit |
   |---|---|---|
-  | `RATE_LIMIT_REGISTER_PER_HOUR` | 10 | registrations per client address per hour (failed attempts count) |
+  | `RATE_LIMIT_REGISTER_PER_HOUR` | 30 | registrations per client address per hour (failed attempts count) |
   | `RATE_LIMIT_REQUESTS_PER_MINUTE` | 300 | requests per registered player per minute, across every endpoint. A long-poll or an event stream counts once |
   | `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` | 30 | rejected tokens per client address per minute. Past it the address gets 429 for the rest of the minute, even with a good token |
 

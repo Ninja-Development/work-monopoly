@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { seededRandom, type GameState, type Placement } from '../../src/engine/index.js';
 import { InMemoryGameRepository, type GameRepository } from '../../src/store/gameRepository.js';
@@ -122,5 +125,27 @@ describe('ranking rows', () => {
     const row = (playerId: string, points: number, wins: number, games: number) => ({ playerId, name: playerId, points, wins, games });
     const ranked = rankEntries([row('d', 5, 1, 2), row('c', 5, 1, 1), row('b', 9, 0, 9), row('a', 5, 2, 9), row('e', 5, 1, 2)]);
     expect(ranked.map((r) => [r.playerId, r.rank])).toEqual([['b', 1], ['a', 2], ['c', 3], ['d', 4], ['e', 4]]);
+  });
+});
+
+describe('leaderboard on disk', () => {
+  it('keeps adding up across restarts of the server', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lb-'));
+    const path = join(dir, 'm.db');
+    try {
+      const first = new SqliteGameRepository(path);
+      await first.save(finished('g1', ['a', 'b', 'c']));
+      await first.close();
+      const second = new SqliteGameRepository(path);
+      await second.save(finished('g2', ['b', 'a', 'c']));
+      await second.close();
+      const third = new SqliteGameRepository(path);
+      const { entries, total } = await third.leaderboard(10, 0);
+      expect(total).toBe(3);
+      expect(entries.map((e) => [e.name, e.points, e.games, e.wins])).toEqual([['A', 7, 2, 1], ['B', 7, 2, 1], ['C', 0, 2, 0]]);
+      await third.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

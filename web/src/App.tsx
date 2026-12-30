@@ -10,6 +10,9 @@ import { Players } from './Players';
 import { useGame } from './useGame';
 import { useLiveGames } from './useLiveGames';
 import { useViewer } from './useViewer';
+import { Docs } from './docs/Docs';
+import { LeaderboardPage } from './Leaderboard';
+import { parseRoute } from './route';
 import { useWalkers } from './useWalkers';
 
 /** The game being watched lives in the address (#/game/<id>), so a view can be bookmarked and shared. */
@@ -32,7 +35,21 @@ function useGameIdFromHash(): [string | null, (id: string, replace?: boolean) =>
   return [id, open];
 }
 
+/** Which page the address asks for. The docs need no identity, so they are shown without registering a viewer. */
 export function App() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  const route = parseRoute(hash);
+  if (route.page === 'docs') return <Docs anchor={route.anchor} />;
+  if (route.page === 'leaderboard') return <LeaderboardPage />;
+  return <Watcher />;
+}
+
+function Watcher() {
   const { viewer, error, renew } = useViewer();
   if (!viewer) {
     return (
@@ -67,7 +84,7 @@ function Shell({ token, renew }: { token: string; renew: () => void }) {
       ) : (
         <main className="centered">
           <div className="panel">
-            <h1>Work Monopoly</h1>
+            <h1>Monopoly</h1>
             <p>{live.loaded ? 'No game is being played right now. One will open here as soon as there is one.' : 'Looking for a game to watch…'}</p>
           </div>
         </main>
@@ -103,7 +120,7 @@ function Watch({ gameId, token, renew }: { gameId: string; token: string; renew:
       <div className="board-wrap">
         <Board state={state} shown={shown} highlight={auctionSpace} >
           <div className="centre-inner">
-            <div className="title">WORK MONOPOLY</div>
+            <div className="title">MONOPOLY</div>
             {state.phase === 'auction' ? (
               <AuctionPanel state={state} />
             ) : (

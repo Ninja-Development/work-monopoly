@@ -455,7 +455,7 @@ export function buildOpenApiDocument(): Json {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Work Monopoly Engine API',
+      title: 'Monopoly Engine API',
       version: '0.1.0',
       description:
         'A headless Monopoly rules engine. The engine owns every rule: clients send actions and render the returned state, events and available actions.\n\n' +

@@ -157,7 +157,7 @@ describe('rate limiting', () => {
 
 describe('rate limit settings from the environment', () => {
   it('has sensible defaults', () => {
-    expect(rateLimitsFromEnv({})).toEqual({ registerPerHour: 10, requestsPerMinute: 300, authFailuresPerMinute: 30 });
+    expect(rateLimitsFromEnv({})).toEqual({ registerPerHour: 30, requestsPerMinute: 300, authFailuresPerMinute: 30 });
   });
 
   it('reads whole numbers, with 0 turning a limit off', () => {

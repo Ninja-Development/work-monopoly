@@ -11,7 +11,7 @@ export interface RateLimits {
   authFailuresPerMinute: number;
 }
 
-export const DEFAULT_RATE_LIMITS: RateLimits = { registerPerHour: 10, requestsPerMinute: 300, authFailuresPerMinute: 30 };
+export const DEFAULT_RATE_LIMITS: RateLimits = { registerPerHour: 30, requestsPerMinute: 300, authFailuresPerMinute: 30 };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

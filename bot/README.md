@@ -1,4 +1,4 @@
-# Work Monopoly bot
+# Monopoly bot
 
 A Node.js bot that plays the game through the engine's HTTP API (`/api/v1`, described in `../docs/openapi.json`). It is a client like any other: it imports nothing from the engine, so it can only do what the API allows. It never needs to know a rule, because every response says which actions are legal (`availableActions` and `actionTargets`) and the bot only ever picks from those.
 

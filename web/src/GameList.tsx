@@ -24,6 +24,8 @@ export function GameList({ live, selected, onSelect }: { live: LiveGames; select
         Live games {live.loaded && <span className="count">{live.total}</span>}
         <a className="demo-link" href="/demo" title="Start a game of four bots to watch (needs the dev or preview server)">+ demo game</a>
       </h2>
+      <a className="docs-link" href="#/leaderboard">Leaderboard →</a>
+      <a className="docs-link" href="#/docs">API docs for bot builders →</a>
       {live.error && <div className="error banner">{live.error.message}</div>}
       {live.loaded && live.games.length === 0 && !live.error && <p className="muted">Nobody is playing right now. This list refreshes by itself.</p>}
       {!live.loaded && !live.error && <p className="muted">Looking for games…</p>}

@@ -9,10 +9,11 @@
  *   /demo?delay=250        a different pause after each action, in milliseconds (0 to 10000)
  *   /demo?cash=300         a different starting cash, to make a game shorter or longer
  */
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { playGame } from '../../bot/src/bot.ts';
-import { EngineClient } from '../../bot/src/client.ts';
+import { Roster } from './roster.ts';
 
 export const DEMO_PLAYERS = 4;
 export const DEFAULT_DELAY_MS = 1000;
@@ -20,7 +21,8 @@ export const DEFAULT_DELAY_MS = 1000;
 export const MAX_DEMO_GAMES = 5;
 
 const PIECES = ['dog', 'car', 'hat', 'boot'];
-const NAMES = ['Ada', 'Bo', 'Cy', 'Dee'];
+/** Where the bots' tokens are kept between runs (git-ignored). */
+export const DEFAULT_ROSTER_FILE = fileURLToPath(new URL('./bots.json', import.meta.url));
 
 export interface DemoOptions {
   delayMs: number;
@@ -38,23 +40,29 @@ export function parseOptions(query: URLSearchParams): DemoOptions {
   return { delayMs: whole('delay', 0, 10_000) ?? DEFAULT_DELAY_MS, startingCash: whole('cash', 1, 1_000_000) };
 }
 
-export function createDemoHandler(engineUrl: string) {
+export function createDemoHandler(engineUrl: string, rosterFile: string = DEFAULT_ROSTER_FILE) {
+  const roster = new Roster(engineUrl, rosterFile);
   const running = new Set<string>();
   const stop = new AbortController();
 
-  /** Registers four bots, seats them in a new game (a full room starts at once), and lets them play. */
+  /** Picks four bots from the roster (registering any new to the engine), seats them in a new game (a full room starts at once), and lets them play. */
   async function startGame(options: DemoOptions): Promise<string> {
-    const tag = Math.random().toString(36).slice(2, 6);
-    const clients = NAMES.slice(0, DEMO_PLAYERS).map(() => new EngineClient(engineUrl));
-    const ids: string[] = [];
-    for (const [i, client] of clients.entries()) ids.push((await client.register(`${NAMES[i]} (demo ${tag})`)).playerId);
-    const game = await clients[0]!.createGame({ maxPlayers: DEMO_PLAYERS, ...(options.startingCash ? { startingCash: options.startingCash } : {}) });
-    const gameId = game.state.id;
-    for (const [i, client] of clients.entries()) await client.join(gameId, PIECES[i]!);
+    const bots = await roster.lease(DEMO_PLAYERS);
+    try {
+      const game = await bots[0]!.client.createGame({ maxPlayers: DEMO_PLAYERS, ...(options.startingCash ? { startingCash: options.startingCash } : {}) });
+      const gameId = game.state.id;
+      for (const [i, bot] of bots.entries()) await bot.client.join(gameId, PIECES[i]!);
 
-    running.add(gameId);
-    void Promise.allSettled(clients.map((client, i) => playGame(client, gameId, ids[i]!, { delayMs: options.delayMs, signal: stop.signal }))).then(() => running.delete(gameId));
-    return gameId;
+      running.add(gameId);
+      void Promise.allSettled(bots.map((bot) => playGame(bot.client, gameId, bot.playerId, { delayMs: options.delayMs, signal: stop.signal }))).then(() => {
+        running.delete(gameId);
+        roster.release(bots);
+      });
+      return gameId;
+    } catch (e) {
+      roster.release(bots);
+      throw e;
+    }
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> {
