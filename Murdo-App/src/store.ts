@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { defaultSettings, settingsSchema, type Settings } from './settings.js';
+import { defaultSettings, playRequestSchema, settingsSchema, type PlayRequest, type Settings } from './settings.js';
 
 interface Credential {
   playerId: string;
@@ -11,6 +11,8 @@ interface Data {
   settings: Settings;
   /** Keyed by engine and name, so a token is only ever sent to the engine that issued it. */
   credentials: Record<string, Credential>;
+  /** What was last asked for, so a game resumed after a restart can be followed by another like it. */
+  request?: PlayRequest;
 }
 
 const key = (s: Settings) => `${s.engineUrl}|${s.name.toLowerCase()}`;
@@ -32,6 +34,7 @@ export class Store {
     this.data = {
       settings: settingsSchema.parse({ ...defaultSettings(), ...saved.settings }),
       credentials: saved.credentials ?? {},
+      request: playRequestSchema.safeParse(saved.request).data,
     };
   }
 
@@ -51,6 +54,15 @@ export class Store {
   saveCredential(credential: Credential | undefined): void {
     if (credential) this.data.credentials[key(this.data.settings)] = credential;
     else delete this.data.credentials[key(this.data.settings)];
+    this.write();
+  }
+
+  get request(): PlayRequest | undefined {
+    return this.data.request;
+  }
+
+  saveRequest(request: PlayRequest | undefined): void {
+    this.data.request = request;
     this.write();
   }
 

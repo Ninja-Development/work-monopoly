@@ -62,6 +62,8 @@ export class BotRunner {
   start(request: PlayRequest, overrides: Overrides | null = null): void {
     if (this.running) throw new ApiError(409, 'ALREADY_RUNNING', 'The bot is already playing. Stop it first.');
     this.overrides = overrides;
+    // Resuming carries on with what was asked for before. A batch's games are not repeated by hand.
+    if (request.kind !== 'resume') this.store.saveRequest(overrides ? undefined : request);
     const controller = new AbortController();
     this.controller = controller;
     this.error = null;
@@ -148,8 +150,9 @@ export class BotRunner {
     }
   }
 
-  private async run(controller: AbortController, request: PlayRequest): Promise<void> {
+  private async run(controller: AbortController, asked: PlayRequest): Promise<void> {
     const { signal } = controller;
+    let request = asked;
     let failures = 0;
     let played = 0;
     // Kept across retries, so a dropped connection resumes this game instead of asking for another.
@@ -167,6 +170,8 @@ export class BotRunner {
         gameId = null;
         played++;
         const { keepPlaying, maxGames } = this.settings;
+        // The resumed game is over: the next one is whatever was being played before the interruption.
+        if (request.kind === 'resume') request = this.store.request ?? request;
         const repeatable = request.kind !== 'join' && request.kind !== 'resume';
         if (this.overrides || !keepPlaying || !repeatable || (maxGames > 0 && played >= maxGames)) break;
         await sleep(3000, signal);

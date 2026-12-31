@@ -83,6 +83,9 @@ It only picks from the `availableActions` and `actionTargets` the engine returns
 
 It does not make counter-offers, and trades no Get Out of Jail Free cards of its own accord.
 
+## After a restart
+If the app stops part way through a game, press **Resume**. When that game ends it carries on as first asked: with "Play another game when one ends" on, it starts the next one (the "Stop after games" count begins again).
+
 ## Layout
 - `src/bot/`: `client.ts` (API calls), `strategy.ts` (decisions, no I/O), `trading.ts` (what holdings and trades are worth), `runner.ts` (the play loop), `board.ts` (names and prices, which the API does not provide)
 - `src/web/server.ts`: the dashboard's server; `public/`: the page

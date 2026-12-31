@@ -200,3 +200,22 @@ test('the dashboard serves status, validates settings and refuses foreign reques
   expect((await put(settings)).status).toBe(409);
   server.close();
 });
+
+test('after a restart, a resumed game is followed by another when set to keep playing', async () => {
+  const file = join(dir, 'crash.json');
+  const settings = { ...defaultSettings(), engineUrl: `http://localhost:${ENGINE_PORT}`, name: 'Crasher', moveDelayMs: 0, opponentDelayMs: 0, keepPlaying: true, maxGames: 2 };
+  const stats = new StatsDb(':memory:');
+  const first = new Store(file);
+  first.saveSettings(settings);
+  const before = new BotRunner(first, stats);
+  before.start({ kind: 'practice', opponents: 3 });
+  while ((before.view?.state.eventSeq ?? 0) < 20) await new Promise((r) => setTimeout(r, 20));
+  await before.stop();
+
+  // A new process: nothing is remembered but what is on disk.
+  const after = new BotRunner(new Store(file), stats);
+  after.start({ kind: 'resume' });
+  while (after.running) await new Promise((r) => setTimeout(r, 100));
+  expect(after.error).toBeNull();
+  expect(recentGames(stats)).toHaveLength(2);
+}, 240_000);
