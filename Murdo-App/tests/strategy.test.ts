@@ -121,3 +121,44 @@ test('mortgages a spare property to afford the card that completes a set', () =>
   }, { mortgage_property: [5, 37] });
   expect(pick(v)).toMatchObject({ action: 'mortgage_property', body: { spaceIndex: 5 } });
 });
+
+// Orange is 16, 18 and 19: a house costs $100.
+const orange = (buildings: number, ownerId = 'me'): Property[] =>
+  [16, 18, 19].map((i) => ({ ...own(i, ownerId), buildings }));
+/** A rival's turn, with the rival standing on `position`. */
+const theirTurn = (actions: ActionType[], cash: number, position: number, properties: Property[], targets: GameView['actionTargets']['me']) =>
+  view(actions, { phase: 'awaiting_roll', currentPlayerIndex: 1, players: [player('me', { cash }), player('them', { position })], properties }, targets);
+
+test('holds its cash until a rival is a roll away, then builds, even on their turn', () => {
+  const at = (cash: number, position: number) => theirTurn(['build'], cash, position, orange(0), { build: [16, 18, 19] });
+  expect(pick(at(300, 30))).toBeNull();
+  expect(pick(at(300, 10))?.action).toBe('build');
+  // With plenty to spare there is nothing to wait for.
+  expect(pick(at(900, 30))?.action).toBe('build');
+});
+
+test('mortgages spare property to reach three houses, but not to go further', () => {
+  const at = (buildings: number, position: number) =>
+    theirTurn(['mortgage_property'], 200, position, [...orange(buildings), own(39, 'me')], { mortgage_property: [39] });
+  expect(pick(at(2, 10))?.body).toEqual({ spaceIndex: 39 });
+  expect(pick(at(3, 10))).toBeNull();
+  expect(pick(at(2, 30))).toBeNull();
+});
+
+test('does not lift a mortgage while a set still wants houses', () => {
+  const at = (cash: number, buildings: number) =>
+    view(['unmortgage_property', 'end_turn'], {
+      players: [player('me', { cash }), player('them', { position: 30 })],
+      properties: [...orange(buildings), { ...own(5, 'me'), mortgaged: true }],
+    }, { unmortgage_property: [5] });
+  expect(pick(at(300, 1))?.action).toBe('end_turn');
+  expect(pick(at(300, 3))?.action).toBe('unmortgage_property');
+  expect(pick(at(900, 1))?.action).toBe('unmortgage_property');
+});
+
+test('stops at four houses while a rival has a set that could use the bank\'s houses', () => {
+  const at = (theirs: Property[]) =>
+    view(['build', 'end_turn'], { properties: [...orange(4), ...theirs] }, { build: [16, 18, 19] });
+  expect(pick(at([own(37, 'them'), own(39, 'them')]))?.action).toBe('end_turn');
+  expect(pick(at([own(37, 'them')]))?.action).toBe('build');
+});

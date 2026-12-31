@@ -1,6 +1,6 @@
 // Pure decision making: given what the engine says is legal, pick one move. No I/O and no rules:
 // the bot only ever chooses among `availableActions` and `actionTargets`.
-import { BOARD, spaceName, type Space } from './board.js';
+import { BOARD, groupMembers, spaceName, type Group, type Space } from './board.js';
 import { findOffer, judge, setPosition, worth } from './trading.js';
 import type { ActionType, GameState, GameView, Player } from './types.js';
 
@@ -45,6 +45,10 @@ export const moveKey = (move: Move): string => `${move.path} ${JSON.stringify(mo
 /** While the board is still up for grabs, being out buying is worth more than anything jail saves. */
 const EARLY_LAPS = 5;
 const JAIL_FINE = 50;
+/** With this much to spare over the reserve there is no point waiting for a rival to come near before building. */
+const BUILD_ANYWAY_CUSHION = 400;
+/** Rents jump at the third house, so spare property is mortgaged to get a set that far, and no further. */
+const FUND_UP_TO = 3;
 
 const action = (name: ActionType, path: string, reason: string, body?: unknown): Move =>
   ({ action: name, path: `actions/${path}`, reason, body });
@@ -75,6 +79,7 @@ export function decide(view: GameView, meId: string, strategy: Strategy, memory:
     ...debtMoves(state, me, actions, targets),
     ...auctionMoves(state, me, actions, strategy),
     ...buyMoves(state, me, actions, targets, strategy, memory),
+    ...buildMoves(state, me, actions, targets, strategy),
     ...turnMoves(state, me, actions, targets, strategy, memory),
   ];
   return options.find((move) => !memory.refused.has(moveKey(move))) ?? null;
@@ -228,22 +233,20 @@ function turnMoves(
   if (actions.includes('unmortgage_property')) {
     const affordable = (targets.unmortgage_property ?? [])
       .filter((i) => me.cash - Math.ceil((BOARD[i]?.price ?? 0) * 0.55) >= strategy.cashReserve)
+      // While a set still wants houses they come first: a loose property stays mortgaged unless cash is plentiful.
+      // This also stops the bot lifting a mortgage it has just taken out to pay for a house.
+      .filter(
+        (i) =>
+          ownsWholeGroup(state, me.id, i) ||
+          setsWantingHouses(state, me.id, strategy).length === 0 ||
+          me.cash - Math.ceil((BOARD[i]?.price ?? 0) * 0.55) >= strategy.cashReserve + BUILD_ANYWAY_CUSHION,
+      )
       .sort((a, b) => worth(state, me.id, b) - worth(state, me.id, a));
     moves.push(
       ...affordable.map((i) =>
         action('unmortgage_property', 'unmortgage', `Lifted the mortgage on ${spaceName(i)}`, { spaceIndex: i }),
       ),
     );
-  }
-
-  if (actions.includes('build')) {
-    const wanted = (targets.build ?? [])
-      .map((i) => BOARD[i])
-      .filter((s): s is Space => !!s)
-      .filter((s) => (owned(state, s.index)?.buildings ?? 0) < strategy.buildUpTo)
-      .filter((s) => me.buildingCredits.houses + me.buildingCredits.hotels > 0 || me.cash - (s.houseCost ?? 0) >= strategy.cashReserve)
-      .sort((a, b) => buildReturn(state, b) - buildReturn(state, a));
-    moves.push(...wanted.map((s) => action('build', 'build', `Built on ${s.name}`, { spaceIndex: s.index })));
   }
 
   if (strategy.trading && actions.includes('propose_trade') && state.phase === 'awaiting_end_turn') {
@@ -253,6 +256,89 @@ function turnMoves(
 
   if (actions.includes('roll_dice')) moves.push(action('roll_dice', 'roll', 'Rolled the dice'));
   if (actions.includes('end_turn')) moves.push(action('end_turn', 'end-turn', 'Ended the turn'));
+  return moves;
+}
+
+/** Whether any rival could land in this colour group with their next roll of two dice. */
+function withinReach(state: GameState, meId: string, group: Group): boolean {
+  return state.players.some(
+    (p) =>
+      p.id !== meId && !p.bankrupt && !p.left &&
+      groupMembers(group).some((i) => {
+        const distance = (i - p.position + BOARD.length) % BOARD.length;
+        return distance >= 2 && distance <= 12;
+      }),
+  );
+}
+
+/** Whether somebody else owns a whole street set, and so has a use for houses. */
+function rivalHasSet(state: GameState, meId: string): boolean {
+  return BOARD.some((space) => {
+    const owner = ownerOf(state, space.index);
+    return space.houseCost !== undefined && owner !== null && owner !== meId && ownsWholeGroup(state, owner, space.index);
+  });
+}
+
+/** The next street to build on in each of the bot's sets that has fewer than three houses a street and can be built on. */
+function setsWantingHouses(state: GameState, meId: string, strategy: Strategy): Space[] {
+  if (state.bank.houses === 0) return [];
+  const level = (i: number) => owned(state, i)?.buildings ?? 0;
+  return BOARD.filter((space) => {
+    if (space.houseCost === undefined || !space.group || !ownsWholeGroup(state, meId, space.index)) return false;
+    const members = groupMembers(space.group);
+    return (
+      !members.some((i) => owned(state, i)?.mortgaged) &&
+      level(space.index) === Math.min(...members.map(level)) &&
+      level(space.index) < Math.min(FUND_UP_TO, strategy.buildUpTo)
+    );
+  });
+}
+
+/**
+ * Building, which the rules allow on anyone's turn. So the cash is held until a rival is a roll away from a set
+ * (or there is plenty of it), and spare property is mortgaged then if that is what it takes to reach three houses.
+ */
+function buildMoves(state: GameState, me: Player, actions: ActionType[], targets: Targets, strategy: Strategy): Move[] {
+  // While deciding whether to buy what it stands on, the cash may be needed for that.
+  const buying = state.phase === 'awaiting_buy_decision' && state.players[state.currentPlayerIndex]?.id === me.id;
+  if (buying || state.phase === 'auction' || state.phase === 'resolving_debt') return [];
+  const spare = (cost: number) => me.cash - cost - strategy.cashReserve;
+  const threatened = (space: Space) => !!space.group && withinReach(state, me.id, space.group);
+  const moves: Move[] = [];
+
+  if (actions.includes('build')) {
+    const free = me.buildingCredits.houses + me.buildingCredits.hotels > 0;
+    // A hotel puts four houses back in the bank, where a rival with a set could buy them.
+    const keepHouses = rivalHasSet(state, me.id);
+    const wanted = (targets.build ?? [])
+      .map((i) => BOARD[i])
+      .filter((s): s is Space => !!s)
+      .filter((s) => {
+        const level = owned(state, s.index)?.buildings ?? 0;
+        return level < strategy.buildUpTo && !(level === 4 && keepHouses);
+      })
+      .filter((s) => {
+        const left = spare(s.houseCost ?? 0);
+        return free || left >= BUILD_ANYWAY_CUSHION || (left >= 0 && threatened(s));
+      })
+      .sort((a, b) => buildReturn(state, b) - buildReturn(state, a));
+    moves.push(...wanted.map((s) => action('build', 'build', `Built on ${s.name}`, { spaceIndex: s.index })));
+  }
+
+  if (moves.length === 0 && actions.includes('mortgage_property')) {
+    const loose = (targets.mortgage_property ?? [])
+      .filter((i) => !ownsWholeGroup(state, me.id, i))
+      .sort((a, b) => worth(state, me.id, a) - worth(state, me.id, b));
+    const raisable = loose.reduce((sum, i) => sum + Math.floor((BOARD[i]?.price ?? 0) / 2), 0);
+    const target = setsWantingHouses(state, me.id, strategy)
+      .filter((s) => threatened(s) && spare(s.houseCost ?? 0) < 0 && spare(s.houseCost ?? 0) + raisable >= 0)
+      .sort((a, b) => buildReturn(state, b) - buildReturn(state, a))[0];
+    if (target) {
+      moves.push(
+        ...loose.map((i) => action('mortgage_property', 'mortgage', `Mortgaged ${spaceName(i)} to build on ${target.name}`, { spaceIndex: i })),
+      );
+    }
+  }
   return moves;
 }
 
