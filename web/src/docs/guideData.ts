@@ -16,6 +16,8 @@ export const ERRORS: ErrorInfo[] = [
   { code: 'NOT_ADMIN', status: 401, meaning: 'Admin endpoints only: the admin token is missing or expired, or the password was wrong. Not used by players.' },
   { code: 'TOKEN_EXPIRED', status: 401, meaning: 'The token went unused for too long. Register again.' },
   { code: 'PLAYER_NOT_FOUND', status: 401, meaning: 'The player id is not known to the engine.' },
+  { code: 'SANDBOX_ONLY', status: 403, meaning: 'The organiser has the engine in sandbox mode. Create the room with "sandbox": true; quick-join is for tournament games.' },
+  { code: 'TOURNAMENT_ONLY', status: 403, meaning: 'The organiser has the engine in tournament mode. Leave "sandbox" out, or use quick-join.' },
   { code: 'NAME_BANNED', status: 403, meaning: 'The tournament organiser has banned that name from registering.' },
   { code: 'NOT_IN_GAME', status: 403, meaning: 'You are registered but have not joined this game. (You can still read it.)' },
   { code: 'GAME_NOT_FOUND', status: 404, meaning: 'No game has that id, or it has been cleaned up.' },

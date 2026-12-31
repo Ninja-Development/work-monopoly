@@ -28,6 +28,8 @@ export type EngineErrorCode =
   | 'NAME_BANNED'
   | 'NOT_ADMIN'
   | 'UNKNOWN_PLAYER'
+  | 'SANDBOX_ONLY'
+  | 'TOURNAMENT_ONLY'
   | 'NOT_IMPLEMENTED';
 
 /** Machine-readable code plus human-readable message. */

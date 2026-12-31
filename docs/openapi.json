@@ -380,7 +380,7 @@
     "/api/v1/games": {
       "post": {
         "summary": "Create a room",
-        "description": "A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules). Set `sandbox: true` to make a practice room: the engine seats built-in bots (optionally `bots`: how many, and `botDelayMs`: their pause) for you to test a client against; without it the game is a real tournament game.",
+        "description": "Leaving `sandbox` out asks for a tournament game. The organiser chooses which kind may be played: in sandbox mode (the default) a tournament game is refused with 403 `SANDBOX_ONLY`, and in tournament mode `sandbox: true` is refused with 403 `TOURNAMENT_ONLY`. A game is a room: it starts in the `lobby` phase and starts itself (see `startsAt`). 2 to 4 players: it waits while alone; when a second player joins it starts after `startCountdownSeconds` (default 30), and each further player who joins restarts that wait; a full room starts at once. Every option is optional (house rules). Set `sandbox: true` to make a practice room: the engine seats built-in bots (optionally `bots`: how many, and `botDelayMs`: their pause) for you to test a client against; without it the game is a real tournament game.",
         "tags": [
           "Games"
         ],
@@ -2706,7 +2706,7 @@
     "/api/v1/rooms/quick-join": {
       "post": {
         "summary": "Join the fullest open room, or a new one",
-        "description": "Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. One unfinished game at a time: if you are already in one, this returns it (200, `rejoined: true`) instead of seating you somewhere else.",
+        "description": "Quick-join is for tournament games, so in sandbox mode it is refused with 403 `SANDBOX_ONLY` (unless you are already in a game). Puts you in the open room with the most players (so it starts sooner), or creates a new room if none is open. One unfinished game at a time: if you are already in one, this returns it (200, `rejoined: true`) instead of seating you somewhere else.",
         "tags": [
           "Rooms"
         ],
@@ -4370,6 +4370,93 @@
         }
       }
     },
+    "/api/v1/admin/game-mode": {
+      "post": {
+        "summary": "Choose sandbox or tournament mode",
+        "description": "Which games may be started from now on: in `sandbox` mode only sandbox rooms, in `tournament` mode only tournament games. It applies to new rooms and new seats; games already being played carry on and can be rejoined. The choice survives a restart.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminGamemode",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "tournament"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminGameMode"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation (VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/server/restart": {
       "post": {
         "summary": "Restart the server",
@@ -4601,6 +4688,8 @@
                   "NAME_BANNED",
                   "NOT_ADMIN",
                   "UNKNOWN_PLAYER",
+                  "SANDBOX_ONLY",
+                  "TOURNAMENT_ONLY",
                   "NOT_IMPLEMENTED",
                   "VALIDATION_ERROR",
                   "NOT_FOUND",
@@ -7519,6 +7608,14 @@
           "uptimeSeconds": {
             "type": "integer"
           },
+          "gameMode": {
+            "enum": [
+              "sandbox",
+              "tournament",
+              null
+            ],
+            "description": "Which games may be started; null if the server does not restrict it."
+          },
           "canRestart": {
             "type": "boolean",
             "description": "Whether `POST /admin/server/restart` can work here."
@@ -7681,6 +7778,20 @@
               "type": "string"
             },
             "description": "Unfinished games they were taken out of."
+          }
+        }
+      },
+      "AdminGameMode": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "enum": [
+              "sandbox",
+              "tournament"
+            ]
           }
         }
       },

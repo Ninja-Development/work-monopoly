@@ -44,10 +44,12 @@ curl -X POST http://localhost:3000/api/v1/register \\
 # -> { "playerId": "…", "name": "MyBot", "token": "…", "tokenExpiresAt": … }
 export TOKEN=<the token>
 
-# 2. Join the fullest open room (or open a new one) with a board piece.
-curl -X POST http://localhost:3000/api/v1/rooms/quick-join \\
+# 2. Make a sandbox room, then join it with a board piece. The engine's bots fill the other seats.
+curl -X POST http://localhost:3000/api/v1/games \\
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"sandbox":true}'
+# -> { "state": { "id": "<game id>", … }, … }
+curl -X POST http://localhost:3000/api/v1/games/<game id>/players \\
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"piece":"dog"}'
-# -> { "roomCreated": true, "playerId": "…", "state": { "id": "<game id>", … }, "availableActions": …, … }
 
 # 3. Read the game, and what you may do in it.
 curl http://localhost:3000/api/v1/games/<game id> -H "Authorization: Bearer $TOKEN"
@@ -80,8 +82,14 @@ export function Guide() {
 
       <section id="guide-quickstart">
         <h2>Quick start</h2>
-        <p>Four calls take you from nothing to your first move. Replace <code>localhost:3000</code> with wherever the engine runs (the box at the top of this page does it for the examples).</p>
+        <p>A few calls take you from nothing to your first move. Replace <code>localhost:3000</code> with wherever the engine runs (the box at the top of this page does it for the examples).</p>
         <CodeBlock code={STEPS} label="shell" />
+        <p>
+          <strong>The organiser chooses which games may be played.</strong> The calls above are for sandbox mode, the default, where
+          leaving <code>sandbox</code> out (a tournament game), <code>POST /rooms/quick-join</code> and joining a tournament room are refused
+          with <code>SANDBOX_ONLY</code>. In tournament mode, use <code>POST /rooms/quick-join</code> instead: sandbox games are refused with{' '}
+          <code>TOURNAMENT_ONLY</code>.
+        </p>
         <p>
           A room starts itself: 30 seconds after its second player joins (each further joiner restarts that wait), or at once when it holds four.
           Until then <code>state.phase</code> is <code>lobby</code>. You do not need to ask for a start.

@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { systemRandom, type RandomSource } from '../engine/index.js';
-import { InMemoryGameRepository, type GameRepository } from '../store/gameRepository.js';
+import { InMemoryGameRepository, type GameMode, type GameRepository } from '../store/gameRepository.js';
 import { GameService, type Scheduler } from '../store/gameService.js';
 import type { RetentionPolicy } from '../store/retention.js';
 import { buildOpenApiDocument } from './openapi.js';
@@ -30,6 +30,8 @@ export interface AppDeps {
   adminPassword?: string;
   /** Called by the dashboard's restart button, after the response is sent. It should shut down and exit so a supervisor restarts the server. */
   onRestart?: () => void;
+  /** Which games may be started until the organiser chooses on the dashboard. Omit to allow both. */
+  gameMode?: GameMode;
 }
 
 export function buildApp(deps: AppDeps = {}) {
@@ -44,6 +46,7 @@ export function buildApp(deps: AppDeps = {}) {
   const svc = new GameService(deps.repo ?? new InMemoryGameRepository(), deps.random ?? systemRandom, deps.now, deps.schedule, deps.retention ?? null, (r) =>
     app.log.info({ eventsPruned: r.eventsPruned, finishedGames: r.finished.length, idleLobbies: r.lobbies.length, idleGames: r.idle.length, expiredPlayers: r.players.length }, 'retention sweep'),
     deps.tokenTtlMs ?? 0,
+    deps.gameMode ?? null,
   );
   const limiter = new RateLimiter(deps.rateLimits ?? { registerPerHour: 0, requestsPerMinute: 0, authFailuresPerMinute: 0 }, deps.now);
   // Re-arm the countdown of every waiting room, so a restart cannot strand one.

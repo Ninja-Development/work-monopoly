@@ -3,7 +3,7 @@ import { EngineError } from '../../engine/index.js';
 import type { GameService } from '../../store/gameService.js';
 import type { AdminSessions } from '../adminAuth.js';
 import type { RateLimiter } from '../rateLimit.js';
-import { adminClearBody, adminLoginBody, adminRemovePlayerBody, adminUnbanBody, idParams } from '../schemas.js';
+import { adminClearBody, adminGameModeBody, adminLoginBody, adminRemovePlayerBody, adminUnbanBody, idParams } from '../schemas.js';
 import { z } from 'zod';
 
 const bearer = (req: FastifyRequest) => /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -63,6 +63,7 @@ export function registerAdminRoutes(app: FastifyInstance, svc: GameService, limi
     });
     admin.post('/api/v1/admin/bans/remove', async (req) => svc.adminUnban(adminUnbanBody.parse(req.body).name));
     admin.post('/api/v1/admin/leaderboard/clear', async (req) => svc.adminClearLeaderboard(adminClearBody.parse(req.body).scope));
+    admin.post('/api/v1/admin/game-mode', async (req) => svc.adminSetGameMode(adminGameModeBody.parse(req.body).mode));
     admin.post('/api/v1/admin/server/restart', async (req, reply) => {
       if (!hooks.restart) throw new EngineError('NOT_IMPLEMENTED', 'This server was not started in a way that can restart itself');
       const restart = hooks.restart;

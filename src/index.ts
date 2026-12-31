@@ -10,6 +10,8 @@ import { DEFAULT_ADMIN_PASSWORD } from './api/adminAuth.js';
 const RESTART_EXIT_CODE = 75;
 
 const port = Number(process.env.PORT ?? 3000);
+const gameMode = process.env.GAME_MODE ?? 'sandbox';
+if (gameMode !== 'sandbox' && gameMode !== 'tournament' && gameMode !== 'any') throw new Error('GAME_MODE must be sandbox, tournament or any');
 // Games survive restarts by default. STORAGE=memory is for throwaway runs; DATABASE_PATH moves the file.
 const repo =
   process.env.STORAGE === 'memory' ? new InMemoryGameRepository() : new SqliteGameRepository(process.env.DATABASE_PATH ?? 'data/monopoly.db');
@@ -21,6 +23,8 @@ const app = buildApp({
   rateLimits: rateLimitsFromEnv(),
   tokenTtlMs: tokenTtlFromEnv(),
   trustProxy: trustProxyFromEnv(),
+  // Sandbox games only until the organiser switches on the dashboard; see the README.
+  gameMode: gameMode === 'any' ? undefined : gameMode,
   adminPassword: process.env.ADMIN_PASSWORD ?? DEFAULT_ADMIN_PASSWORD,
   // The dashboard's restart button: finish in-flight requests, close the database, then exit for the supervisor.
   // Only offered under scripts/supervise.mjs (which sets SUPERVISED=1): otherwise nothing would start the server again.

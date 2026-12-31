@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
 import { Boards } from '../Leaderboard';
-import { adminApi, adminSession, canAbort, canRestart, formatUptime, type AdminGame, type AdminPlayer, type Overview, type Scope } from './adminApi';
+import { adminApi, adminSession, canAbort, canRestart, formatUptime, type AdminGame, type AdminPlayer, type GameMode, type Overview, type Scope } from './adminApi';
 
 const PHASE_LABEL: Record<string, string> = {
   lobby: 'Lobby', awaiting_roll: 'Playing', awaiting_buy_decision: 'Playing', auction: 'Auction', resolving_debt: 'Debt', awaiting_end_turn: 'Playing', finished: 'Finished',
@@ -134,6 +134,16 @@ function Dashboard({ token, signOut }: { token: string; signOut: () => void }) {
     <>
       {problem && <div className="error banner">{problem}</div>}
       {notice && <div className="notice banner">{notice}</div>}
+      <GameModePanel
+        mode={data.overview.gameMode}
+        onChange={(mode) =>
+          void run(
+            `Switch to ${mode} mode? New ${mode === 'sandbox' ? 'tournament' : 'sandbox'} games will be refused. Games already being played carry on.`,
+            () => adminApi.setGameMode(token, mode),
+            () => `Now in ${mode} mode.`,
+          )
+        }
+      />
       <OverviewCards overview={data.overview} onUnban={(name) => void run(null, () => adminApi.unban(token, name), () => `${name} can register again.`)} />
       <GamesTable
         games={data.games}
@@ -179,6 +189,29 @@ function Dashboard({ token, signOut }: { token: string; signOut: () => void }) {
         {data.overview.canRestart && <p className="muted">The server exits and its supervisor (<code>npm run serve</code>) starts it again. Without a supervisor it simply stops.</p>}
       </section>
     </>
+  );
+}
+
+const MODES: { mode: GameMode; label: string }[] = [
+  { mode: 'sandbox', label: 'Sandbox' },
+  { mode: 'tournament', label: 'Tournament' },
+];
+
+export function GameModePanel({ mode, onChange }: { mode: GameMode | null; onChange: (mode: GameMode) => void }) {
+  return (
+    <section className="admin-section">
+      <h2>Game mode</h2>
+      <div className="boards" role="group" aria-label="Game mode">
+        {MODES.map((m) => (
+          <button key={m.mode} aria-pressed={mode === m.mode} onClick={() => mode !== m.mode && onChange(m.mode)}>{m.label}</button>
+        ))}
+      </div>
+      <p className="muted">
+        {mode === 'sandbox' && 'Only sandbox games against the engine\'s bots can be started.'}
+        {mode === 'tournament' && 'Only tournament games can be started. Sandbox games are refused.'}
+        {mode === null && 'Both kinds of game can be started. Choose one to restrict it.'}
+      </p>
+    </section>
   );
 }
 

@@ -7,16 +7,18 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
  * Starts the real engine from the project root, in memory and with no rate limits, and waits until it
  * answers. The bot only ever talks to it over HTTP, exactly as it would in production.
  */
-export async function startEngine(port: number): Promise<{ url: string; stop: () => Promise<void> }> {
+export async function startEngine(port: number, env: Record<string, string> = {}): Promise<{ url: string; stop: () => Promise<void> }> {
   const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: root,
     env: {
       ...process.env,
       PORT: String(port),
       STORAGE: 'memory',
+      GAME_MODE: 'any', // the tests play both kinds of game
       RATE_LIMIT_REGISTER_PER_HOUR: '0',
       RATE_LIMIT_REQUESTS_PER_MINUTE: '0',
       RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: '0',
+      ...env,
     },
     stdio: 'ignore',
   });
