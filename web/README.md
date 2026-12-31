@@ -7,7 +7,7 @@ Built with Vite, React and TypeScript.
 ## Run
 1. Start the engine from the project root: `npm run dev` (port 3000).
 2. In this folder: `npm install`, then `npm run dev`, and open http://localhost:5173.
-3. The page opens a game at random from the ones being played, and lists all of them on the left. Click one to watch it. The list refreshes every few seconds; if nobody is playing, the page opens a game as soon as there is one. The chosen game is in the address (`#/game/<id>`), so a link opens the same game.
+3. The page opens a game at random from the ones being played, and lists all of them on the left. Click one to watch it. The list refreshes every few seconds; if nobody is playing, the page opens a game as soon as there is one. When the game you are watching ends (or is deleted), its result stays up for ten seconds and the page moves to another live game; if there is none, it waits and switches when one starts. The chosen game is in the address (`#/game/<id>`), so a link opens the same game.
 
 Watching needs a registered identity like any other client. The page registers a throwaway name ("Viewer xxxxx") the first time and keeps its token in the browser's local storage. If the token expires, it registers again.
 
@@ -40,7 +40,7 @@ At most five demo games run at once. They stop when the server stops. The code i
 `http://localhost:5173/#/docs` is a guide and reference for people building a bot or client: a quick start, the game loop, phases, which call each available action maps to, every error code, and every endpoint with its parameters, request body, responses and a curl example, followed by every event and model. The reference is built at run time from the engine's own `GET /api/v1/openapi.json`, so it cannot drift from the code; only the guide text (`src/docs/Guide.tsx`, `guideData.ts`) is written by hand, and `tests/docs.test.tsx` fails if it stops matching the committed `docs/openapi.json`. Each entry has an address, for example `#/docs/post-games-id-actions-roll`.
 
 ## How it works
-- `src/useLiveGames.ts` polls `GET /games` (games that have started and not finished) for the list on the left; `src/GameList.tsx` draws it and picks the random one.
+- `src/useLiveGames.ts` polls `GET /games` (games that have started and not finished) for the list on the left; `src/GameList.tsx` draws it and picks the random one, and `src/nextGame.ts` decides when the page moves on by itself.
 - `src/useViewer.ts` registers the viewer's identity.
 - `src/useGame.ts` loads the game, then long-polls the event feed (`GET /games/:id/events`) and reloads the state after each batch. It stops when the game is over, and retries after a failure.
 - `src/useWalkers.ts` and `src/walk.ts` turn a new position into steps, so a roll is seen as movement. Go To Jail and cards that move a token back or across the board are shown as a jump.
