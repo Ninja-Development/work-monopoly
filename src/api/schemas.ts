@@ -99,6 +99,7 @@ export const tradeParams = z.object({ id: z.string().min(1), tradeId: z.string()
 
 // ---- Organiser (admin) requests ----
 export const adminLoginBody = z.object({ password: z.string().min(1).max(200) });
+export const adminGameModeBody = z.object({ mode: z.enum(['sandbox', 'tournament']) });
 export const adminClearBody = z.object({ scope: z.enum(['real', 'sandbox', 'all']) });
 export const adminRemovePlayerBody = z.object({ ban: z.boolean().default(false) });
 export const adminUnbanBody = z.object({ name: z.string().trim().min(1).max(40) });

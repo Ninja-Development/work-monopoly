@@ -22,7 +22,7 @@ let fileStats: StatsDb | undefined;
 beforeAll(async () => {
   engine = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: root,
-    env: { ...process.env, PORT: String(ENGINE_PORT), STORAGE: 'memory', RATE_LIMIT_REQUESTS_PER_MINUTE: '0' },
+    env: { ...process.env, PORT: String(ENGINE_PORT), STORAGE: 'memory', RATE_LIMIT_REQUESTS_PER_MINUTE: '0', GAME_MODE: 'any' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 100; i++) {

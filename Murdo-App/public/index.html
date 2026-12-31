@@ -69,19 +69,23 @@
     <section class="card">
       <h2><span class="step">2</span> Start a game</h2>
       <p id="lobby-note" class="muted">Loading…</p>
+      <div class="switch" role="radiogroup" aria-label="Game mode">
+        <label><input type="radio" name="mode" value="sandbox" checked> Sandbox</label>
+        <label><input type="radio" name="mode" value="tournament"> Tournament</label>
+      </div>
       <div class="choices">
-        <div class="choice featured">
-          <h3>Practice</h3>
+        <div class="choice featured" id="mode-sandbox">
+          <h3>Sandbox</h3>
           <p class="muted">Against the engine's own bots.</p>
           <label>Opponents <select id="opponents"><option>1</option><option>2</option><option selected>3</option></select></label>
-          <button id="practice" class="primary">Start practice game</button>
+          <button id="practice" class="primary">Start sandbox game</button>
         </div>
-        <div class="choice">
+        <div class="choice featured" id="mode-tournament" hidden>
           <h3>Tournament</h3>
-          <p class="muted">Counts on the leaderboard.</p>
+          <p class="muted">Counts on the leaderboard. Refused while the engine is in sandbox mode.</p>
           <label>Seats <select id="seats"><option>2</option><option>3</option><option selected>4</option></select></label>
           <div class="actions">
-            <button id="create">Create room</button>
+            <button id="create" class="primary">Create room</button>
             <button id="quick">Quick join</button>
           </div>
         </div>

@@ -51,7 +51,8 @@ async function hit(handle: ReturnType<typeof createDemoHandler>['handle'], url: 
 describe('/demo', () => {
   let engine: Awaited<ReturnType<typeof startEngine>>;
   beforeAll(async () => {
-    engine = await startEngine(3100 + Math.floor(Math.random() * 400));
+    // Restricted as the real server is by default: the demo must work under it.
+    engine = await startEngine(3100 + Math.floor(Math.random() * 400), { GAME_MODE: 'sandbox' });
   }, 60_000);
   afterAll(async () => {
     await engine.stop();
@@ -63,7 +64,7 @@ describe('/demo', () => {
   const watchList = async () => {
     const reg = (await (await fetch(`${engine.url}/api/v1/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: `Watcher ${Math.random().toString(36).slice(2, 7)}` }) })).json()) as { token: string };
     const res = await fetch(`${engine.url}/api/v1/games`, { headers: { authorization: `Bearer ${reg.token}` } });
-    return (await res.json()) as { games: { id: string; phase: string; players: { name: string; token: string }[] }[]; total: number };
+    return (await res.json()) as { games: { id: string; phase: string; sandbox: boolean; players: { name: string; token: string }[] }[]; total: number };
   };
 
   it('leaves every other address alone', async () => {
@@ -84,7 +85,8 @@ describe('/demo', () => {
     const game = games.find((g) => g.id === id);
     expect(game, 'the game is on the list of games being played').toBeDefined();
     expect(game!.players).toHaveLength(4);
-    expect(game!.players.map((p) => p.token)).toEqual(['dog', 'car', 'hat', 'boot']);
+    expect(game!.players[0]!.token).toBe('dog');
+    expect(game!.sandbox).toBe(true);
     expect(game!.phase).not.toBe('lobby');
     expect(demo.running()).toBe(1);
     demo.stop();

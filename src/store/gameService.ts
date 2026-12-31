@@ -39,6 +39,7 @@ import {
   type RandomSource,
 } from '../engine/index.js';
 import type { AuthenticatedPlayer, EventRecord, GameRepository, RegisteredPlayer } from './gameRepository.js';
+import type { GameMode } from './gameRepository.js';
 /** Every phase a game can be in, for listing games by phase. */
 const ALL_PHASES: GamePhase[] = ['lobby', 'awaiting_roll', 'awaiting_buy_decision', 'auction', 'resolving_debt', 'awaiting_end_turn', 'finished'];
 import { SWEEP_INTERVAL_MS, type RetentionPolicy, type SweepResult } from './retention.js';
@@ -122,7 +123,24 @@ export class GameService {
     private onSweep: (result: SweepResult) => void = () => undefined,
     /** A token stops working this long after it was last used (ms). 0 = never. */
     private tokenTtlMs = 0,
+    /** Which games may be started until the organiser chooses. null = both (tests, trusted setups). */
+    private initialMode: GameMode | null = null,
   ) {}
+
+  async gameMode(): Promise<GameMode | null> {
+    return (await this.repo.gameMode()) ?? this.initialMode;
+  }
+
+  /** Refuses a new room or a new seat in a game of the kind that is not being played at the moment. */
+  private async requireAllowed(sandbox: boolean): Promise<void> {
+    const mode = await this.gameMode();
+    if (mode === 'sandbox' && !sandbox) {
+      throw new EngineError('SANDBOX_ONLY', 'Only sandbox games are allowed for now: create a room with "sandbox": true and join it by id');
+    }
+    if (mode === 'tournament' && sandbox) {
+      throw new EngineError('TOURNAMENT_ONLY', 'Only tournament games are allowed for now: leave "sandbox" out of the request');
+    }
+  }
 
   private cancelSweep: (() => void) | null = null;
 
@@ -167,6 +185,7 @@ export class GameService {
 
   async create(options: Partial<GameOptions>): Promise<GameView> {
     const state = createGame(options);
+    await this.requireAllowed(state.options.sandbox);
     await this.repo.save(state);
     return this.view(state);
   }
@@ -557,6 +576,7 @@ export class GameService {
       // Joining the game you are already in is a rejoin, not an error: a client that crashed or lost its connection
       // can simply ask again and carry on. Nothing changes, so there are no events.
       if (current) return { playerId: player.id, rejoined: true, ...this.view(game), events: [] as GameEvent[] };
+      await this.requireAllowed(game.options.sandbox); // a room left over from the other mode takes no new players
       const { state: seated } = addPlayer(game, player.name, piece, player.id); // also refuses a second seat, and a full or started room
       const withBots = this.seatBots(seated);
       const roster = this.settleRoster(withBots.state, 'joined');
@@ -575,6 +595,7 @@ export class GameService {
         // Already in an unfinished game: that is the one room you may be in, so quick-join takes you back to it.
         const current = await this.activeGame(player.id);
         if (current) return { roomCreated: false, rejoined: true, playerId: player.id, ...this.view(current), events: [] as GameEvent[] };
+        await this.requireAllowed(false); // quick-join only ever seats a player in a tournament room
         // Every room is listed, but a sandbox room is somebody's test bench: a stranger is never matched into it
         for (const room of (await this.rooms()).filter((r) => !r.sandbox)) {
           try {
@@ -758,6 +779,12 @@ export class GameService {
 
   // ---- Organiser tools: what the admin API calls. Nothing here is reachable with a player token. ----
 
+  /** Takes effect for new rooms and seats at once; games already going are left to finish. */
+  async adminSetGameMode(mode: GameMode) {
+    await this.repo.setGameMode(mode);
+    return { mode };
+  }
+
   /** Counts for the dashboard's front page. */
   async adminOverview() {
     const games: Record<string, number> = {};
@@ -765,7 +792,7 @@ export class GameService {
     const [players, bans, real, sandbox] = await Promise.all([
       this.repo.listPlayers(), this.repo.bannedNames(), this.repo.leaderboard(1, 0, 'real'), this.repo.leaderboard(1, 0, 'sandbox'),
     ]);
-    return { games, players: players.length, bannedNames: bans, leaderboardPlayers: { real: real.total, sandbox: sandbox.total } };
+    return { gameMode: await this.gameMode(), games, players: players.length, bannedNames: bans, leaderboardPlayers: { real: real.total, sandbox: sandbox.total } };
   }
 
   /** Every game in any phase, oldest first within a phase. At most `limit`. */

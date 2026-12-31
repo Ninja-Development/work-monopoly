@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GamesTable, LeaderboardPanel, LoginForm, OverviewCards, PlayersTable } from '../src/admin/Admin';
+import { GameModePanel, GamesTable, LeaderboardPanel, LoginForm, OverviewCards, PlayersTable } from '../src/admin/Admin';
 import { adminApi, adminSession, canAbort, canRestart, formatUptime, type AdminGame, type Overview } from '../src/admin/adminApi';
 import { parseRoute } from '../src/route';
 
 const noop = () => undefined;
-const overview: Overview = { games: { lobby: 1, awaiting_roll: 2, auction: 1, finished: 5 }, players: 9, bannedNames: ['Cheater'], leaderboardPlayers: { real: 4, sandbox: 2 }, startedAt: 0, uptimeSeconds: 90, canRestart: true };
+const overview: Overview = { gameMode: 'sandbox', games: { lobby: 1, awaiting_roll: 2, auction: 1, finished: 5 }, players: 9, bannedNames: ['Cheater'], leaderboardPlayers: { real: 4, sandbox: 2 }, startedAt: 0, uptimeSeconds: 90, canRestart: true };
 const game = (phase: string, extra: Partial<AdminGame> = {}): AdminGame => ({ id: 'abcdef12-0000', phase, sandbox: false, startsAt: null, eventSeq: 3, players: [{ id: 'p1', name: 'Ann', bankrupt: false, left: false }, { id: 'p2', name: 'Bo', bankrupt: true, left: false }], ...extra });
 
 describe('the admin route', () => {
@@ -13,6 +13,15 @@ describe('the admin route', () => {
     expect(parseRoute('#/admin')).toEqual({ page: 'admin' });
     expect(parseRoute('#/admin/')).toEqual({ page: 'admin' });
     expect(parseRoute('#/administrator')).toEqual({ page: 'game', id: null });
+  });
+});
+
+describe('the game mode switch', () => {
+  it('marks the mode in force, and neither when the engine allows both', () => {
+    const html = renderToStaticMarkup(<GameModePanel mode="tournament" onChange={noop} />);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Sandbox/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Tournament/);
+    expect(renderToStaticMarkup(<GameModePanel mode={null} onChange={noop} />)).not.toContain('aria-pressed="true"');
   });
 });
 

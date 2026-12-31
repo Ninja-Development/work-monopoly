@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { GameEvent, GamePhase, GameState } from '../engine/index.js';
 import { hashToken, nameKey, type AuthenticatedPlayer, type EventRecord, type GameRepository, type RegisteredPlayer } from './gameRepository.js';
+import type { GameMode } from './gameRepository.js';
 import type { LeaderboardEntry, LeaderboardScope } from './leaderboard.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
@@ -111,6 +112,7 @@ export class SqliteGameRepository implements GameRepository {
     }
     if (current < 8) {
       this.db.exec('CREATE TABLE IF NOT EXISTS banned_names (name_key TEXT PRIMARY KEY, name TEXT NOT NULL)');
+      this.db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
@@ -307,6 +309,14 @@ export class SqliteGameRepository implements GameRepository {
 
   async bannedNames() {
     return (this.db.prepare('SELECT name FROM banned_names ORDER BY rowid').all() as { name: string }[]).map((r) => r.name);
+  }
+
+  async gameMode(): Promise<GameMode | undefined> {
+    return (this.db.prepare("SELECT value FROM settings WHERE key = 'game_mode'").get() as { value: GameMode } | undefined)?.value;
+  }
+
+  async setGameMode(mode: GameMode): Promise<void> {
+    this.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('game_mode', ?)").run(mode);
   }
 
   async close(): Promise<void> {

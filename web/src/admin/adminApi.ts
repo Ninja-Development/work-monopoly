@@ -17,7 +17,11 @@ export const adminSession = {
 
 export type Scope = 'real' | 'sandbox' | 'all';
 
+export type GameMode = 'sandbox' | 'tournament';
+
 export interface Overview {
+  /** null when the engine does not restrict it. */
+  gameMode: GameMode | null;
   games: Record<string, number>;
   players: number;
   bannedNames: string[];
@@ -57,6 +61,7 @@ export const adminApi = {
   removePlayer: (token: string, id: string, ban: boolean) => post(token, `/players/${encodeURIComponent(id)}/remove`, { ban }),
   unban: (token: string, name: string) => post(token, '/bans/remove', { name }),
   clearLeaderboard: (token: string, scope: Scope) => post<{ scope: Scope; clearedResults: number }>(token, '/leaderboard/clear', { scope }),
+  setGameMode: (token: string, mode: GameMode) => post<{ mode: GameMode }>(token, '/game-mode', { mode }),
   restartServer: (token: string) => post(token, '/server/restart'),
 };
 

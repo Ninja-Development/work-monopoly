@@ -1,5 +1,5 @@
 /**
- * A testing aid: GET /demo creates a game, fills it with four bots, and redirects to it so the game can be watched.
+ * A testing aid: GET /demo creates a sandbox game of four bots, and redirects to it so the game can be watched.
  *
  * Bots cannot run in a browser, so the dev (and preview) server does it. It reuses the bot package's client
  * and play loop, which means the engine sees ordinary players making ordinary API calls. This is Node-only code
@@ -17,10 +17,10 @@ import { Roster } from './roster.ts';
 
 export const DEMO_PLAYERS = 4;
 export const DEFAULT_DELAY_MS = 1000;
-/** Demo games running at once. Each is four bots polling the engine, so this keeps a stray reload from piling up games. */
+/** Demo games running at once. Each is a bot polling the engine, so this keeps a stray reload from piling up games. */
 export const MAX_DEMO_GAMES = 5;
 
-const PIECES = ['dog', 'car', 'hat', 'boot'];
+const PIECE = 'dog';
 /** Where the bots' tokens are kept between runs (git-ignored). */
 export const DEFAULT_ROSTER_FILE = fileURLToPath(new URL('./bots.json', import.meta.url));
 
@@ -45,13 +45,13 @@ export function createDemoHandler(engineUrl: string, rosterFile: string = DEFAUL
   const running = new Set<string>();
   const stop = new AbortController();
 
-  /** Picks four bots from the roster (registering any new to the engine), seats them in a new game (a full room starts at once), and lets them play. */
+  /** Makes a sandbox room, seats one bot from the roster in it (the engine fills the other seats, so the room starts at once), and lets them play. */
   async function startGame(options: DemoOptions): Promise<string> {
-    const bots = await roster.lease(DEMO_PLAYERS);
+    const bots = await roster.lease(1);
     try {
-      const game = await bots[0]!.client.createGame({ maxPlayers: DEMO_PLAYERS, ...(options.startingCash ? { startingCash: options.startingCash } : {}) });
+      const game = await bots[0]!.client.createGame({ sandbox: true, maxPlayers: DEMO_PLAYERS, botDelayMs: options.delayMs, ...(options.startingCash ? { startingCash: options.startingCash } : {}) });
       const gameId = game.state.id;
-      for (const [i, bot] of bots.entries()) await bot.client.join(gameId, PIECES[i]!);
+      for (const bot of bots) await bot.client.join(gameId, PIECE);
 
       running.add(gameId);
       void Promise.allSettled(bots.map((bot) => playGame(bot.client, gameId, bot.playerId, { delayMs: options.delayMs, signal: stop.signal }))).then(() => {

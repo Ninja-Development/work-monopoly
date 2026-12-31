@@ -24,7 +24,7 @@ To run two bots, give each its own `UI_PORT`, `STATE_FILE` and `BOT_NAME`.
 ## The dashboard
 Three tabs: **Play**, **Compare strategies** and **Results & statistics**. Play shows setup and start options before a game, and the live board and activity during one.
 
-- **Play.** Start a practice game against the engine's bots, create a tournament room, quick join, join an open room from the list, or join by game id. The bot then plays it by itself. A room starts itself once two or more players are in it.
+- **Play.** A **Sandbox / Tournament** switch chooses what you start: a sandbox game against the engine's bots, or a tournament room (create or quick join). You can also join an open room from the list, or by game id. The engine's organiser chooses which kind is allowed, and it refuses the other. The bot then plays it by itself. A room starts itself once two or more players are in it.
 - **Stop / Resume.** Stop leaves the bot seated; Resume carries on with the same game. While stopped, the engine's turn clock acts for it and eventually removes it.
 - **Leave game.** Forfeits after a confirmation, and stops the bot.
 - **Game and Activity.** Live board, players and a log. Bold lines are the bot's own moves.

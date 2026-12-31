@@ -339,6 +339,20 @@ const play = (request) => command(async () => {
   await api('/api/play', 'POST', request);
   tab = 'play';
 });
+// Which kind of game the setup page offers. Remembered in this browser.
+function showMode(mode) {
+  for (const input of document.querySelectorAll('input[name="mode"]')) {
+    input.checked = input.value === mode;
+    $(`mode-${input.value}`).hidden = input.value !== mode;
+  }
+}
+showMode(localStorage.getItem('mode') === 'tournament' ? 'tournament' : 'sandbox');
+for (const input of document.querySelectorAll('input[name="mode"]')) {
+  input.addEventListener('change', () => {
+    localStorage.setItem('mode', input.value);
+    showMode(input.value);
+  });
+}
 $('practice').addEventListener('click', () => play({ kind: 'practice', opponents: Number($('opponents').value) }));
 $('create').addEventListener('click', () => play({ kind: 'create', maxPlayers: Number($('seats').value) }));
 $('quick').addEventListener('click', () => play({ kind: 'quick' }));

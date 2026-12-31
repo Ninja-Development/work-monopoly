@@ -27,6 +27,9 @@ export interface AuthenticatedPlayer extends RegisteredPlayer {
  * Persistence seam. Implementations: in-memory (tests, throwaway servers) and SQLite.
  * Game actions are serialised per game by GameService, so implementations need not lock.
  */
+/** Which games may be started: practice games against bots, or real tournament games. */
+export type GameMode = 'sandbox' | 'tournament';
+
 export interface GameRepository {
   get(id: string): Promise<GameState | undefined>;
   /**
@@ -79,6 +82,9 @@ export interface GameRepository {
   isNameBanned(name: string): Promise<boolean>;
   /** The banned names, as they were given. */
   bannedNames(): Promise<string[]>;
+  /** The organiser's choice of which games may be played; undefined until one is made. */
+  gameMode(): Promise<GameMode | undefined>;
+  setGameMode(mode: GameMode): Promise<void>;
   close?(): Promise<void>;
 }
 
@@ -265,6 +271,16 @@ export class InMemoryGameRepository implements GameRepository {
 
   async isNameBanned(name: string) {
     return this.banned.has(nameKey(name));
+  }
+
+  private mode: GameMode | undefined;
+
+  async gameMode() {
+    return this.mode;
+  }
+
+  async setGameMode(mode: GameMode) {
+    this.mode = mode;
   }
 
   async bannedNames() {
