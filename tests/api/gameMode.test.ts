@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/api/server.js';
+import { SqliteGameRepository } from '../../src/store/sqliteGameRepository.js';
 import { InMemoryGameRepository } from '../../src/store/gameRepository.js';
 
 async function player(app: ReturnType<typeof buildApp>, name: string) {
@@ -66,5 +71,22 @@ describe('the organiser switching mode', () => {
     expect((await ann.post('/games', { sandbox: true })).json().error.code).toBe('TOURNAMENT_ONLY');
     const restarted = buildApp({ repo, gameMode: 'sandbox' });
     expect((await (await player(restarted, 'Bob')).post('/games', {})).statusCode).toBe(201);
+  });
+});
+
+describe('a database from before the game mode switch', () => {
+  it('is upgraded, so the mode can be read and saved', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mode-'));
+    const file = join(dir, 'old.db');
+    await new SqliteGameRepository(file).close();
+    const old = new DatabaseSync(file);
+    old.exec('DROP TABLE settings; PRAGMA user_version = 8');
+    old.close();
+    const repo = new SqliteGameRepository(file);
+    expect(await repo.gameMode()).toBeUndefined();
+    await repo.setGameMode('tournament');
+    expect(await repo.gameMode()).toBe('tournament');
+    await repo.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

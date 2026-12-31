@@ -7,7 +7,7 @@ import type { GameMode } from './gameRepository.js';
 import type { LeaderboardEntry, LeaderboardScope } from './leaderboard.js';
 import type { RetentionPolicy, SweepResult } from './retention.js';
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 /**
  * Stores each game as one JSON document, which keeps the engine's state shape free to evolve
@@ -112,6 +112,8 @@ export class SqliteGameRepository implements GameRepository {
     }
     if (current < 8) {
       this.db.exec('CREATE TABLE IF NOT EXISTS banned_names (name_key TEXT PRIMARY KEY, name TEXT NOT NULL)');
+    }
+    if (current < 9) {
       this.db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
