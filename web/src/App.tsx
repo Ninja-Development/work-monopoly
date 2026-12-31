@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AuctionPanel } from './Auction';
 import { Board } from './Board';
 import { CardPopup } from './CardPopup';
 import { describeTrade, statusLine } from './describe';
 import { Dice } from './Dice';
 import { EventLog } from './EventLog';
-import { GameList, pickRandom } from './GameList';
+import { GameList } from './GameList';
+import { nextGame, RESULT_MS } from './nextGame';
 import { Players } from './Players';
 import { useGame } from './useGame';
 import { useLiveGames } from './useLiveGames';
@@ -66,23 +67,22 @@ function Watcher() {
 function Shell({ token, renew }: { token: string; renew: () => void }) {
   const [gameId, open] = useGameIdFromHash();
   const live = useLiveGames(token, renew);
-  // Arriving with no game in the address: watch one at random, once. After that the visitor chooses.
-  const chose = useRef(false);
+  // The game whose result has been on screen long enough, so the page may leave it.
+  const [doneId, setDoneId] = useState<string | null>(null);
+  // Nothing being watched, or a finished game: go to a live one, now or as soon as there is one.
   useEffect(() => {
-    if (gameId) chose.current = true;
-    if (chose.current || !live.loaded) return;
-    const pick = pickRandom(live.games);
-    if (pick) {
-      chose.current = true;
-      open(pick.id, true);
-    }
-  }, [gameId, live.loaded, live.games, open]);
+    if (!live.loaded) return;
+    const next = nextGame(gameId, gameId === doneId, live.games);
+    if (!next) return;
+    setDoneId(null);
+    open(next, true);
+  }, [gameId, doneId, live.loaded, live.games, open]);
 
   return (
     <div className="shell">
-      <GameList live={live} selected={gameId} onSelect={(id) => open(id)} />
+      <GameList live={live} selected={gameId} onSelect={(id) => { setDoneId(null); open(id); }} />
       {gameId ? (
-        <Watch key={gameId} gameId={gameId} token={token} renew={renew} />
+        <Watch key={gameId} gameId={gameId} token={token} renew={renew} onDone={setDoneId} waiting={!live.games.some((g) => g.id !== gameId)} />
       ) : (
         <main className="centered">
           <div className="panel">
@@ -95,15 +95,31 @@ function Shell({ token, renew }: { token: string; renew: () => void }) {
   );
 }
 
-function Watch({ gameId, token, renew }: { gameId: string; token: string; renew: () => void }) {
+function Watch({ gameId, token, renew, onDone, waiting }: {
+  gameId: string;
+  token: string;
+  renew: () => void;
+  onDone: (id: string) => void;
+  /** There is no other live game to move to yet. */
+  waiting: boolean;
+}) {
   const { state, events, liveAfter, error } = useGame(gameId, token);
   const shown = useWalkers(state?.players ?? []);
+  // Finished, ended by the organiser, or deleted.
+  const over = state?.phase === 'finished' || error?.status === 404;
+  useEffect(() => {
+    if (!over) return;
+    const timer = setTimeout(() => onDone(gameId), RESULT_MS);
+    return () => clearTimeout(timer);
+  }, [over, gameId, onDone]);
+  const upNext = waiting ? 'Waiting for the next game…' : 'The next game is coming up…';
   if (error && !state) {
     return (
       <main className="centered">
         <div className="panel">
           <h1>Cannot watch this game</h1>
           <p className="error">{error.message}</p>
+          {over && <p className="muted">{upNext}</p>}
           {error.status === 401 && <button onClick={renew}>Register again</button>}
         </div>
       </main>
@@ -140,6 +156,7 @@ function Watch({ gameId, token, renew }: { gameId: string; token: string; renew:
                     <li key={p.playerId}>{p.name} — {p.points} pts</li>
                   ))}
                 </ol>
+                <p className="muted">{upNext}</p>
               </div>
             )}
           </div>
