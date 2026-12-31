@@ -75,7 +75,10 @@ So the statistics about all players (turn order, building, properties) use only 
 It only picks from the `availableActions` and `actionTargets` the engine returns, so it holds no rules.
 - Buys while it can keep its cash reserve, ignores the reserve to complete or block a set, and spends deeper into it to build towards a set or during its first 5 laps. If it is short for the last card of a set, it mortgages loose properties to afford it.
 - Bids by value: more for a property that completes or blocks a set, or belongs to one nobody else has started.
-- Builds where rent rises most per dollar, and unmortgages when it can afford to.
+- Builds where rent rises most per dollar, on anyone's turn, as the rules allow. It holds the cash until a rival could land on the set with their next roll, unless it has $400 or more to spare over its reserve.
+- When a rival is that close and cash is short, it mortgages loose properties to get a set to three houses a street, where rents jump. While a set still wants houses it leaves loose properties mortgaged unless cash is plentiful.
+- While a rival owns a whole street set, it stops at four houses, since a hotel would put four back in the bank for them to buy.
+- Unmortgages when it can afford to.
 - Offers cash, a spare property or both for every card a rival holds of a set it can complete (or bring to one short), at most three times per card, raising the price. It opens with cash at an amount the owner is likely to take, and once that has been refused it prefers to swap.
 - Trades for sets: it will hand a rival their last card if the set it gets back is at least 0.8 times as strong. Strength allows for how much the set earns (orange and red most) and whether its owner has the cash to build on it. Otherwise it accepts a trade only if it gains more than it gives up, and never breaks up a set of its own.
 - In jail before it has been round the board 5 times (counted each time it reaches Go), always gets out: it uses a Get Out of Jail Free card, or else pays the $50 (even out of its cash reserve). After its 5th lap the "In jail" setting decides; by default it leaves while much of the board is unowned and stays in once most property is owned.
