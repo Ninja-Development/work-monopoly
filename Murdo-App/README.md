@@ -77,7 +77,7 @@ It only picks from the `availableActions` and `actionTargets` the engine returns
 - Bids by value: more for a property that completes or blocks a set.
 - Builds where rent rises most per dollar, and unmortgages when it can afford to.
 - Accepts a trade only if it gains more than it gives up; offers cash for the property that completes a set (at most three times, raising the price).
-- In jail, leaves early in the game and stays in once most property is owned.
+- In jail before it has been round the board 5 times (counted each time it reaches Go), always gets out: it uses a Get Out of Jail Free card, or else pays the $50 (even out of its cash reserve). After its 5th lap the "In jail" setting decides; by default it leaves while much of the board is unowned and stays in once most property is owned.
 - In debt, mortgages loose properties, then sells buildings, then mortgages sets, and only then goes bankrupt.
 
 It does not propose property swaps or counter-offers.

@@ -11,7 +11,10 @@ export interface Strategy {
   /** Highest building level it builds to (5 = hotel). */
   buildUpTo: number;
   trading: boolean;
-  /** `auto` leaves jail early in the game and stays in once the board is mostly owned. */
+  /**
+   * What to do in jail after the first EARLY_LAPS laps of the board (before that it always gets out).
+   * `auto` leaves while much of the board is unowned and stays in once it is mostly owned.
+   */
   jail: 'auto' | 'leave' | 'stay';
 }
 
@@ -28,13 +31,18 @@ export interface GameMemory {
   offers: Map<number, number>;
   /** Moves the engine refused at the current event number. */
   refused: Set<string>;
+  /** Times the bot has got round the board to Go in this game. */
+  lapsCompleted: number;
 }
 
-export const newMemory = (): GameMemory => ({ offers: new Map(), refused: new Set() });
+export const newMemory = (): GameMemory => ({ offers: new Map(), refused: new Set(), lapsCompleted: 0 });
 
 export const moveKey = (move: Move): string => `${move.path} ${JSON.stringify(move.body ?? null)}`;
 
 const MAX_OFFERS = 3;
+/** While the board is still up for grabs, being out buying is worth more than anything jail saves. */
+const EARLY_LAPS = 5;
+const JAIL_FINE = 50;
 const JAIL_CARD_VALUE = 40;
 
 const action = (name: ActionType, path: string, reason: string, body?: unknown): Move =>
@@ -210,6 +218,20 @@ function turnMoves(
   if (state.phase !== 'awaiting_roll' && state.phase !== 'awaiting_end_turn') return [];
   const moves: Move[] = [];
 
+  if (state.phase === 'awaiting_roll' && me.inJail) {
+    const early = memory.lapsCompleted < EARLY_LAPS;
+    const unowned = BOARD.filter((s) => s.price !== undefined && ownerOf(state, s.index) === null).length;
+    if (early || strategy.jail === 'leave' || (strategy.jail === 'auto' && unowned > 8)) {
+      if (actions.includes('use_jail_card')) {
+        moves.push(action('use_jail_card', 'use-jail-card', 'Used a Get Out of Jail Free card'));
+      }
+      // Early on the fine is paid even if it dips into the cash reserve.
+      if (actions.includes('pay_jail_fine') && (early || me.cash - JAIL_FINE >= strategy.cashReserve)) {
+        moves.push(action('pay_jail_fine', 'pay-jail-fine', 'Paid the fine to get back on the board'));
+      }
+    }
+  }
+
   if (actions.includes('unmortgage_property')) {
     const affordable = (targets.unmortgage_property ?? [])
       .filter((i) => me.cash - Math.ceil((BOARD[i]?.price ?? 0) * 0.55) >= strategy.cashReserve)
@@ -229,18 +251,6 @@ function turnMoves(
       .filter((s) => me.buildingCredits.houses + me.buildingCredits.hotels > 0 || me.cash - (s.houseCost ?? 0) >= strategy.cashReserve)
       .sort((a, b) => buildReturn(state, b) - buildReturn(state, a));
     moves.push(...wanted.map((s) => action('build', 'build', `Built on ${s.name}`, { spaceIndex: s.index })));
-  }
-
-  if (state.phase === 'awaiting_roll' && me.inJail) {
-    const unowned = BOARD.filter((s) => s.price !== undefined && ownerOf(state, s.index) === null).length;
-    if (strategy.jail === 'leave' || (strategy.jail === 'auto' && unowned > 8)) {
-      if (actions.includes('use_jail_card')) {
-        moves.push(action('use_jail_card', 'use-jail-card', 'Used a Get Out of Jail Free card'));
-      }
-      if (actions.includes('pay_jail_fine') && me.cash - 50 >= strategy.cashReserve) {
-        moves.push(action('pay_jail_fine', 'pay-jail-fine', 'Paid the fine to get back on the board'));
-      }
-    }
   }
 
   if (strategy.trading && actions.includes('propose_trade') && state.phase === 'awaiting_end_turn') {

@@ -69,3 +69,15 @@ test('raises cash before giving up on a debt', () => {
   expect(pick(debt([5], ['mortgage_property', 'declare_bankruptcy']))?.action).toBe('mortgage_property');
   expect(pick(debt([], ['declare_bankruptcy']))?.action).toBe('declare_bankruptcy');
 });
+
+test('gets out of jail at once in its first five laps of the board, whatever the settings say', () => {
+  const jailed = view(['roll_dice', 'use_jail_card', 'pay_jail_fine'], {
+    phase: 'awaiting_roll', players: [player('me', { inJail: true, cash: 60 }), player('them')],
+  });
+  const at = (lapsCompleted: number, v = jailed) =>
+    decide(v, 'me', { ...strategy, jail: 'stay', cashReserve: 500 }, { ...newMemory(), lapsCompleted })?.action;
+  expect(at(0)).toBe('use_jail_card');
+  expect(at(4)).toBe('use_jail_card');
+  expect(at(4, { ...jailed, availableActions: { me: ['roll_dice', 'pay_jail_fine'] } })).toBe('pay_jail_fine');
+  expect(at(5)).toBe('roll_dice');
+});

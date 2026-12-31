@@ -273,6 +273,11 @@ export class BotRunner {
       const feed = await client.events(gameId, seq, waitSeconds);
       seq = feed.lastSeq;
       this.stats.addEvents(gameId, feed.events);
+      // The feed is read from the first event, so this is right after rejoining a game too.
+      for (const { event } of feed.events) {
+        if (event.type === 'game_restarted') memory.lapsCompleted = 0;
+        if (event.type === 'passed_go' && event.playerId === meId) memory.lapsCompleted++;
+      }
       this.addEvents(feed.events.filter((e) => e.seq > logFrom), view, memory);
       return feed.events.length;
     };
