@@ -1,7 +1,10 @@
 // Pure decision making: given what the engine says is legal, pick one move. No I/O and no rules:
 // the bot only ever chooses among `availableActions` and `actionTargets`.
-import { BOARD, groupMembers, spaceName, type Space } from './board.js';
-import type { ActionType, GameState, GameView, Player, TradeAssets } from './types.js';
+import { BOARD, spaceName, type Space } from './board.js';
+import { findOffer, judge, setPosition, worth } from './trading.js';
+import type { ActionType, GameState, GameView, Player } from './types.js';
+
+export { setPosition };
 
 export interface Strategy {
   /** Cash the bot tries not to spend below. */
@@ -39,39 +42,15 @@ export const newMemory = (): GameMemory => ({ offers: new Map(), refused: new Se
 
 export const moveKey = (move: Move): string => `${move.path} ${JSON.stringify(move.body ?? null)}`;
 
-const MAX_OFFERS = 3;
 /** While the board is still up for grabs, being out buying is worth more than anything jail saves. */
 const EARLY_LAPS = 5;
 const JAIL_FINE = 50;
-const JAIL_CARD_VALUE = 40;
 
 const action = (name: ActionType, path: string, reason: string, body?: unknown): Move =>
   ({ action: name, path: `actions/${path}`, reason, body });
 
 const owned = (state: GameState, index: number) => state.properties.find((p) => p.spaceIndex === index);
 const ownerOf = (state: GameState, index: number) => owned(state, index)?.ownerId ?? null;
-
-/** What holding this space would mean for `playerId`, given who has the rest of its group. */
-export function setPosition(state: GameState, playerId: string, index: number) {
-  const group = BOARD[index]?.group;
-  const others = group ? groupMembers(group).filter((i) => i !== index) : [];
-  const owners = others.map((i) => ownerOf(state, i));
-  const mine = owners.filter((o) => o === playerId).length;
-  const first = owners[0];
-  return {
-    completes: others.length > 0 && mine === others.length,
-    extends: mine > 0,
-    blocks: others.length > 0 && !!first && first !== playerId && owners.every((o) => o === first),
-  };
-}
-
-/** What a property is worth to `playerId`, in dollars. */
-function worth(state: GameState, playerId: string, index: number): number {
-  const price = BOARD[index]?.price ?? 0;
-  const position = setPosition(state, playerId, index);
-  const factor = position.completes ? 2.5 : position.blocks ? 1.6 : position.extends ? 1.3 : 1;
-  return price * factor * (owned(state, index)?.mortgaged ? 0.5 : 1);
-}
 
 /** Rent gained per dollar spent on the next building. */
 function buildReturn(state: GameState, space: Space): number {
@@ -95,7 +74,7 @@ export function decide(view: GameView, meId: string, strategy: Strategy, memory:
     ...tradeResponses(state, me, actions, strategy),
     ...debtMoves(state, me, actions, targets),
     ...auctionMoves(state, me, actions, strategy),
-    ...buyMoves(state, me, actions, strategy),
+    ...buyMoves(state, me, actions, targets, strategy, memory),
     ...turnMoves(state, me, actions, targets, strategy, memory),
   ];
   return options.find((move) => !memory.refused.has(moveKey(move))) ?? null;
@@ -107,24 +86,14 @@ function tradeResponses(state: GameState, me: Player, actions: ActionType[], str
     .filter((t) => t.toId === me.id)
     .flatMap((trade) => {
       // `give` is what the proposer hands over, so it is what arrives here.
-      const value = (assets: TradeAssets, of: (i: number) => number) =>
-        assets.cash + assets.jailCards.length * JAIL_CARD_VALUE + assets.properties.reduce((sum, i) => sum + of(i), 0);
-      const gain = value(trade.give, (i) => worth(state, me.id, i));
-      const loss = value(trade.receive, (i) => {
-        // Handing someone the last piece of a set is worth far more to them than its price.
-        const handsOverSet = setPosition(state, trade.fromId, i).completes;
-        return worth(state, me.id, i) + (handsOverSet ? (BOARD[i]?.price ?? 0) * 2 : 0);
-      });
-      const affordable = trade.receive.cash === 0 || me.cash - trade.receive.cash >= strategy.cashReserve / 2;
+      const verdict = judge(state, me, { otherId: trade.fromId, gets: trade.give, gives: trade.receive }, strategy.cashReserve);
       const move = (verb: 'accept' | 'reject', reason: string): Move => ({
         action: `${verb}_trade`,
         path: `trades/${encodeURIComponent(trade.id)}/${verb}`,
         reason,
       });
-      const reject = move('reject', `Refused a trade: gain ${Math.round(gain)} vs cost ${Math.round(loss)}`);
-      return trade.receive.cash <= me.cash && affordable && gain > loss * 1.05
-        ? [move('accept', `Accepted a trade: gain ${Math.round(gain)} vs cost ${Math.round(loss)}`), reject]
-        : [reject];
+      const reject = move('reject', `Refused a trade: ${verdict.why}`);
+      return verdict.ok ? [move('accept', `Accepted a trade: ${verdict.why}`), reject] : [reject];
     });
 }
 
@@ -169,8 +138,9 @@ export function auctionLimit(state: GameState, me: Player, strategy: Strategy): 
   const index = auction.spaceIndex;
   if (index === null) return 0;
   const position = setPosition(state, me.id, index);
-  const factor = position.completes ? 1.8 : position.blocks ? 1.4 : position.extends ? 1.1 : 0.8;
-  const reserve = position.completes || position.blocks ? strategy.cashReserve / 2 : strategy.cashReserve;
+  // A card of a set that is still all there for the taking is worth fighting for.
+  const factor = position.completes ? 2.2 : position.blocks ? 1.4 : position.extends ? (position.open ? 1.4 : 1.1) : position.open ? 1 : 0.8;
+  const reserve = position.completes || position.blocks || position.extends ? strategy.cashReserve / 2 : strategy.cashReserve;
   return Math.floor(Math.min((BOARD[index]?.price ?? 0) * factor * strategy.aggression, me.cash - reserve));
 }
 
@@ -189,15 +159,38 @@ function auctionMoves(state: GameState, me: Player, actions: ActionType[], strat
   return moves;
 }
 
-function buyMoves(state: GameState, me: Player, actions: ActionType[], strategy: Strategy): Move[] {
+function buyMoves(
+  state: GameState,
+  me: Player,
+  actions: ActionType[],
+  targets: Targets,
+  strategy: Strategy,
+  memory: GameMemory,
+): Move[] {
   if (!actions.includes('decline_property') && !actions.includes('buy_property')) return [];
   const space = BOARD[me.position];
   const price = space?.price ?? 0;
   const position = setPosition(state, me.id, me.position);
-  const reserve = position.completes || position.blocks ? 0 : strategy.cashReserve;
+  // Properties win sets and trades, so the reserve gives way: entirely for a set piece, mostly while the
+  // bot is new to the board or building towards a set nobody else has a card of.
+  const early = memory.lapsCompleted < EARLY_LAPS;
+  const reserve =
+    position.completes || position.blocks ? 0 : early || (position.extends && position.open) ? strategy.cashReserve / 3 : strategy.cashReserve;
   const moves: Move[] = [];
   if (actions.includes('buy_property') && me.cash - price >= reserve) {
     moves.push(action('buy_property', 'buy-property', `Bought ${space?.name} for $${price}`));
+  }
+  // Short of cash for the last card of a set: mortgage loose properties until it is affordable.
+  if (position.completes && me.cash < price && actions.includes('mortgage_property')) {
+    const loose = (targets.mortgage_property ?? [])
+      .filter((i) => BOARD[i]?.group !== space?.group && !ownsWholeGroup(state, me.id, i))
+      .sort((a, b) => worth(state, me.id, a) - worth(state, me.id, b));
+    const raisable = loose.reduce((sum, i) => sum + Math.floor((BOARD[i]?.price ?? 0) / 2), 0);
+    if (me.cash + raisable >= price) {
+      moves.push(
+        ...loose.map((i) => action('mortgage_property', 'mortgage', `Mortgaged ${spaceName(i)} to afford ${space?.name}`, { spaceIndex: i })),
+      );
+    }
   }
   if (actions.includes('decline_property')) {
     moves.push(action('decline_property', 'decline-property', `Declined ${space?.name}: keeping a cash reserve`));
@@ -263,24 +256,17 @@ function turnMoves(
   return moves;
 }
 
-/** A cash offer for the one property that would complete a set, one open proposal at a time. */
+/** One open proposal at a time. See `findOffer` for what it goes after. */
 function buyOffer(state: GameState, me: Player, strategy: Strategy, memory: GameMemory): Move | null {
   if (state.trades.some((t) => t.fromId === me.id)) return null;
-  for (const { spaceIndex, ownerId, mortgaged } of state.properties) {
-    const space = BOARD[spaceIndex];
-    const seller = state.players.find((p) => p.id === ownerId);
-    if (!space?.group || !seller || seller.id === me.id || seller.bankrupt) continue;
-    if (mortgaged || !setPosition(state, me.id, spaceIndex).completes) continue;
-    if (groupMembers(space.group).some((i) => (owned(state, i)?.buildings ?? 0) > 0)) continue;
-    const made = memory.offers.get(spaceIndex) ?? 0;
-    const cash = Math.round((space.price ?? 0) * (1.6 + 0.4 * made));
-    if (made >= MAX_OFFERS || me.cash - cash < strategy.cashReserve) continue;
-    return {
-      action: 'propose_trade',
-      path: 'trades',
-      reason: `Offered ${seller.name} $${cash} for ${space.name}`,
-      body: { toPlayerId: seller.id, give: { cash }, receive: { properties: [spaceIndex] } },
-    };
-  }
-  return null;
+  const offer = findOffer(state, me, strategy.cashReserve, memory.offers);
+  if (!offer) return null;
+  const names = (indexes: number[]) => indexes.map(spaceName).join(' and ');
+  const pays = [...(offer.give.properties ? [names(offer.give.properties)] : []), ...(offer.give.cash ? [`$${offer.give.cash}`] : [])];
+  return {
+    action: 'propose_trade',
+    path: 'trades',
+    reason: `Offered ${offer.toName} ${pays.join(' plus ') || 'nothing'} for ${names(offer.receive.properties)}`,
+    body: { toPlayerId: offer.toPlayerId, give: offer.give, receive: offer.receive },
+  };
 }

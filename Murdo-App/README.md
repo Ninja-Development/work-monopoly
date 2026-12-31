@@ -73,17 +73,18 @@ So the statistics about all players (turn order, building, properties) use only 
 
 ## How it plays
 It only picks from the `availableActions` and `actionTargets` the engine returns, so it holds no rules.
-- Buys while it can keep its cash reserve, and ignores the reserve to complete or block a set.
-- Bids by value: more for a property that completes or blocks a set.
+- Buys while it can keep its cash reserve, ignores the reserve to complete or block a set, and spends deeper into it to build towards a set or during its first 5 laps. If it is short for the last card of a set, it mortgages loose properties to afford it.
+- Bids by value: more for a property that completes or blocks a set, or belongs to one nobody else has started.
 - Builds where rent rises most per dollar, and unmortgages when it can afford to.
-- Accepts a trade only if it gains more than it gives up; offers cash for the property that completes a set (at most three times, raising the price).
+- Offers cash, a spare property or both for every card a rival holds of a set it can complete (or bring to one short), at most three times per card, raising the price. It opens with cash at an amount the owner is likely to take, and once that has been refused it prefers to swap.
+- Trades for sets: it will hand a rival their last card if the set it gets back is at least 0.8 times as strong. Strength allows for how much the set earns (orange and red most) and whether its owner has the cash to build on it. Otherwise it accepts a trade only if it gains more than it gives up, and never breaks up a set of its own.
 - In jail before it has been round the board 5 times (counted each time it reaches Go), always gets out: it uses a Get Out of Jail Free card, or else pays the $50 (even out of its cash reserve). After its 5th lap the "In jail" setting decides; by default it leaves while much of the board is unowned and stays in once most property is owned.
 - In debt, mortgages loose properties, then sells buildings, then mortgages sets, and only then goes bankrupt.
 
-It does not propose property swaps or counter-offers.
+It does not make counter-offers, and trades no Get Out of Jail Free cards of its own accord.
 
 ## Layout
-- `src/bot/`: `client.ts` (API calls), `strategy.ts` (decisions, no I/O), `runner.ts` (the play loop), `board.ts` (names and prices, which the API does not provide)
+- `src/bot/`: `client.ts` (API calls), `strategy.ts` (decisions, no I/O), `trading.ts` (what holdings and trades are worth), `runner.ts` (the play loop), `board.ts` (names and prices, which the API does not provide)
 - `src/web/server.ts`: the dashboard's server; `public/`: the page
 - `src/store.ts`, `src/settings.ts`: saved state and its validation
 - `src/stats/`: the database (`schema.ts`, `db.ts`) and the dashboard's statistics (`report.ts`)
