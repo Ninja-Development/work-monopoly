@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Engine breaker</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <h1>Engine breaker</h1>
+      <span id="status" class="pill">…</span>
+    </div>
+    <span id="note" class="muted"></span>
+    <div class="actions">
+      <button id="stop" class="danger" hidden>Stop</button>
+    </div>
+  </header>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <main class="columns">
+    <div class="stack">
+      <section class="card">
+        <h2>Start a run</h2>
+        <p class="muted">Each run attacks its own private copy of the engine, held in memory. Your games and database are not touched.</p>
+        <form id="config">
+          <fieldset id="suites"><legend>What to attack</legend></fieldset>
+          <label>Games in the rules suite <input name="games" type="number" min="1" max="2000" value="100" required></label>
+          <label>Most moves per game <input name="steps" type="number" min="10" max="5000" value="900" required></label>
+          <label>Seed <input name="seed" type="number" min="0" value="1" required></label>
+          <p class="muted">Change the seed to explore different dice and moves. A repeat run may not match exactly, so keep the reports.</p>
+          <button class="primary" id="start">Start run</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Past runs</h2>
+        <ul id="runs" class="list"></ul>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <div class="title">
+          <h2 id="heading">Findings</h2>
+          <a id="report" target="_blank" rel="noopener" hidden>Open the full report</a>
+        </div>
+        <p id="folder" class="muted"></p>
+        <div id="findings"></div>
+      </section>
+      <section class="card">
+        <h2>What the run exercised</h2>
+        <p class="muted">How often each thing happened. A clean result only means something for what appears here.</p>
+        <div id="coverage" class="chips"></div>
+      </section>
+    </div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
