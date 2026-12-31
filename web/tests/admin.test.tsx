@@ -35,7 +35,7 @@ describe('what the organiser can do', () => {
   });
 
   it('shows each game with its controls, and disables what does not apply', () => {
-    const html = renderToStaticMarkup(<GamesTable games={[game('awaiting_roll'), game('finished', { id: 'ffff0000-1111', sandbox: true })]} onRestart={noop} onAbort={noop} onDelete={noop} />);
+    const html = renderToStaticMarkup(<GamesTable onDeletePlayed={noop} games={[game('awaiting_roll'), game('finished', { id: 'ffff0000-1111', sandbox: true })]} onRestart={noop} onAbort={noop} onDelete={noop} />);
     expect(html).toContain('abcdef12');
     expect(html).toContain('Bo (out)');
     expect(html).toContain('sandbox');
@@ -61,7 +61,8 @@ describe('what the organiser can do', () => {
   it('offers to clear each leaderboard separately', () => {
     const html = renderToStaticMarkup(<LeaderboardPanel overview={overview} onClear={noop} />);
     expect(html).toContain('Clear tournament results');
-    expect(html).toContain('Clear sandbox results');
+    expect(html).toContain('Clear practice results');
+    expect(html).toContain('Practice</button>');
     expect(html).toContain('Clear everything');
   });
 

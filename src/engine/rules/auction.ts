@@ -176,9 +176,8 @@ function settle(state: GameState, events: GameEvent[]): ActionResult {
 }
 
 function settleBuilding(base: GameState, a: Auction, kind: 'house' | 'hotel', events: GameEvent[]): ActionResult {
-  const resume = a.resumePhase ?? nextPhase(base);
   if (!a.highBidderId) {
-    return { state: { ...base, phase: resume }, events: [...events, { type: 'building_auction_unsold', kind }] };
+    return afterAuction(base, [...events, { type: 'building_auction_unsold', kind }], a.resumePhase);
   }
   const winnerId = a.highBidderId;
   const paid = charge(base, winnerId, null, a.highBid, `auction for a ${kind}`);
@@ -188,15 +187,13 @@ function settleBuilding(base: GameState, a: Auction, kind: 'house' | 'hotel', ev
     winnerId,
     (p) => ({ ...p, buildingCredits: { ...p.buildingCredits, [key]: p.buildingCredits[key] + 1 } }),
   );
-  return {
-    state: { ...next, phase: resume },
-    events: [...events, { type: 'building_auction_won', playerId: winnerId, kind, amount: a.highBid }],
-  };
+  return afterAuction(next, [...events, { type: 'building_auction_won', playerId: winnerId, kind, amount: a.highBid }], a.resumePhase);
 }
 
 /**
- * What follows an auction: the next queued auction (properties surrendered in a bankruptcy),
- * the next player's turn (if the player whose turn it was went bankrupt), or the normal turn flow.
+ * What follows any auction, property or building: the next queued auction (properties surrendered by
+ * a bankrupt or departed player), the next player's turn (if the player whose turn it was is out), or
+ * the normal turn flow.
  */
 function afterAuction(state: GameState, events: GameEvent[], resume: GamePhase | null = null): ActionResult {
   const [next, ...rest] = state.pendingAuctions;
@@ -206,5 +203,7 @@ function afterAuction(state: GameState, events: GameEvent[], resume: GamePhase |
   }
   if (state.debts.length > 0) return { state: { ...state, phase: 'resolving_debt' }, events };
   if (state.players[state.currentPlayerIndex]?.bankrupt) return { state: advanceTurn(state), events };
-  return { state: { ...state, phase: resume ?? nextPhase(state) }, events };
+  // A building auction can start during a debt, and the debtor may have left while it ran.
+  const back = resume === 'resolving_debt' ? null : resume;
+  return { state: { ...state, phase: back ?? nextPhase(state) }, events };
 }

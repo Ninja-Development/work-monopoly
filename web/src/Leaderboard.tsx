@@ -6,6 +6,17 @@ import { useViewer } from './useViewer';
 export const PAGE_SIZE = 25;
 const REFRESH_MS = 20_000;
 
+/** The engine keeps the two boards apart: practice games against bots never count towards the tournament. */
+export type Board = 'real' | 'sandbox';
+const BOARDS: { scope: Board; label: string }[] = [
+  { scope: 'real', label: 'Tournament' },
+  { scope: 'sandbox', label: 'Practice' },
+];
+const EMPTY: Record<Board, string> = {
+  real: 'No tournament game has been finished yet. Practice games against bots are on the Practice board.',
+  sandbox: 'No practice game has been finished yet.',
+};
+
 /** Points per game to one decimal, so a player with few games is not mistaken for a better one by the points column alone. */
 export function perGame(points: number, games: number): string {
   return games === 0 ? '–' : (points / games).toFixed(1);
@@ -17,8 +28,8 @@ export function winRate(wins: number, games: number): string {
 }
 
 /** The standings table. It only draws: `LeaderboardPage` fetches. */
-export function LeaderboardTable({ board, offset, meId }: { board: Leaderboard; offset: number; meId?: string }) {
-  if (board.total === 0) return <p className="muted">No game has been finished yet. Results appear here as soon as one ends, and are kept for good.</p>;
+export function LeaderboardTable({ board, offset, meId, scope = 'real' }: { board: Leaderboard; offset: number; meId?: string; scope?: Board }) {
+  if (board.total === 0) return <p className="muted">{EMPTY[scope]}</p>;
   return (
     <table className="board-table">
       <thead>
@@ -42,8 +53,24 @@ export function LeaderboardTable({ board, offset, meId }: { board: Leaderboard; 
   );
 }
 
-export function LeaderboardPage() {
+/** The Tournament / Practice switch with the standings under it, read as a viewer. */
+export function Boards({ initial = 'real' }: { initial?: Board }) {
   const { viewer, error, renew } = useViewer();
+  const [scope, setScope] = useState<Board>(initial);
+  return (
+    <>
+      <div className="boards" role="group" aria-label="Which games to count">
+        {BOARDS.map((b) => (
+          <button key={b.scope} aria-pressed={scope === b.scope} onClick={() => setScope(b.scope)}>{b.label}</button>
+        ))}
+      </div>
+      {/* Keyed by board, so switching starts again at page one with nothing left over from the other. */}
+      {viewer ? <Standings key={scope} scope={scope} token={viewer.token} renew={renew} /> : error ? <div className="error banner">{error}</div> : <p className="muted">Joining as a viewer…</p>}
+    </>
+  );
+}
+
+export function LeaderboardPage() {
   return (
     <main className="leaderboard">
       <a href="#/">← Watch games</a>
@@ -52,12 +79,12 @@ export function LeaderboardPage() {
         Every finished game is recorded permanently and adds to these totals. 1st place earns 4 points, 2nd 3, 3rd 2, and whoever finishes last gets 0, however many played.
         Ties on points are broken by wins, then by fewer games played.
       </p>
-      {viewer ? <Standings token={viewer.token} renew={renew} /> : error ? <div className="error banner">{error}</div> : <p className="muted">Joining as a viewer…</p>}
+      <Boards />
     </main>
   );
 }
 
-function Standings({ token, renew }: { token: string; renew: () => void }) {
+function Standings({ scope, token, renew }: { scope: Board; token: string; renew: () => void }) {
   const [offset, setOffset] = useState(0);
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -65,7 +92,7 @@ function Standings({ token, renew }: { token: string; renew: () => void }) {
   const load = useCallback(
     async (signal: AbortSignal) => {
       try {
-        const b = await api.leaderboard(token, PAGE_SIZE, offset, signal);
+        const b = await api.leaderboard(token, scope, PAGE_SIZE, offset, signal);
         setBoard(b);
         setProblem(null);
         // Players leave the board never, so a page past the end only happens if the offset is stale: go back to the last page.
@@ -76,7 +103,7 @@ function Standings({ token, renew }: { token: string; renew: () => void }) {
         setProblem(e instanceof Error ? e.message : String(e));
       }
     },
-    [token, offset, renew],
+    [token, scope, offset, renew],
   );
 
   useEffect(() => {
@@ -98,7 +125,7 @@ function Standings({ token, renew }: { token: string; renew: () => void }) {
       {board && (
         <>
           <p className="muted">{board.total} {board.total === 1 ? 'player has' : 'players have'} finished at least one game.</p>
-          <LeaderboardTable board={board} offset={offset} />
+          <LeaderboardTable board={board} offset={offset} scope={scope} />
           {pages > 1 && (
             <div className="pager">
               <button disabled={offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>← Previous</button>

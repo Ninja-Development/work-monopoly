@@ -53,6 +53,7 @@ export const adminApi = {
   restartGame: (token: string, id: string) => post(token, `/games/${encodeURIComponent(id)}/restart`),
   abortGame: (token: string, id: string) => post(token, `/games/${encodeURIComponent(id)}/abort`),
   deleteGame: (token: string, id: string) => post(token, `/games/${encodeURIComponent(id)}/delete`),
+  deletePlayedGames: (token: string) => post<{ deletedGames: number; clearedResults: number }>(token, '/games/delete-played'),
   removePlayer: (token: string, id: string, ban: boolean) => post(token, `/players/${encodeURIComponent(id)}/remove`, { ban }),
   unban: (token: string, name: string) => post(token, '/bans/remove', { name }),
   clearLeaderboard: (token: string, scope: Scope) => post<{ scope: Scope; clearedResults: number }>(token, '/leaderboard/clear', { scope }),

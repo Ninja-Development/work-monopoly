@@ -29,7 +29,7 @@ describe('LeaderboardTable', () => {
     expect(out).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
   it('says so when nobody has finished a game', () => {
-    expect(html({ total: 0, you: null, entries: [] })).toContain('No game has been finished yet');
+    expect(html({ total: 0, you: null, entries: [] })).toContain('No tournament game has been finished yet');
   });
 });
 

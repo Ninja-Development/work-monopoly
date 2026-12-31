@@ -809,6 +809,23 @@ export class GameService {
     });
   }
 
+  /**
+   * Wipes the history: every finished game with its events, and every recorded result (including those
+   * of games already cleaned up). Games still being played, open rooms and registered players stay.
+   */
+  async adminDeletePlayedGames() {
+    let deletedGames = 0;
+    for (const id of await this.repo.gameIdsInPhase('finished')) {
+      try {
+        await this.adminDeleteGame(id);
+        deletedGames++;
+      } catch (e) {
+        if (!(e instanceof EngineError && e.code === 'GAME_NOT_FOUND')) throw e; // the retention sweep got there first
+      }
+    }
+    return { deletedGames, clearedResults: await this.repo.clearResults('all') };
+  }
+
   async adminPlayers() {
     const players = await this.repo.listPlayers();
     return { players: await Promise.all(players.map(async (p) => ({ ...p, activeGameId: (await this.activeGame(p.id))?.id ?? null }))) };

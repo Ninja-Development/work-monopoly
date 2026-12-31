@@ -1968,7 +1968,7 @@
     "/api/v1/games/{id}/actions/sell-building": {
       "post": {
         "summary": "Sell a house or hotel back to the bank",
-        "description": "Refunds half the cost, evenly.",
+        "description": "Refunds half the cost, evenly. In a house shortage, selling a hotel levels the whole colour set down to what the bank can supply, with one building_sold event per street that changed.",
         "tags": [
           "Actions"
         ],
@@ -3998,6 +3998,61 @@
         }
       }
     },
+    "/api/v1/admin/games/delete-played": {
+      "post": {
+        "summary": "Delete all played games and stats",
+        "description": "Removes every finished game with its event history, and every recorded result, so both leaderboards start empty. Games in progress, open rooms and registered players are kept. It cannot be undone.",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "postAdminGamesDeleteplayed",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeletedPlayed"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "NOT_ADMIN: the admin token is missing or expired (or, for login, the password was wrong).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many requests (or, past a few bad tokens, too many rejected credentials from your address). Wait `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until you may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/players": {
       "get": {
         "summary": "Every registered player",
@@ -4512,7 +4567,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Machine-readable. Engine rejections use the listed codes; VALIDATION_ERROR (400) and INTERNAL_ERROR (500) come from the API layer.",
+                "description": "Machine-readable. Engine rejections use the listed codes; VALIDATION_ERROR (400), NOT_FOUND (404), PAYLOAD_TOO_LARGE (413), UNSUPPORTED_MEDIA_TYPE (415) and INTERNAL_ERROR (500) come from the API layer.",
                 "examples": [
                   "NOT_YOUR_TURN"
                 ],
@@ -4548,6 +4603,9 @@
                   "UNKNOWN_PLAYER",
                   "NOT_IMPLEMENTED",
                   "VALIDATION_ERROR",
+                  "NOT_FOUND",
+                  "PAYLOAD_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
                   "INTERNAL_ERROR"
                 ]
               },
@@ -7639,6 +7697,22 @@
               "sandbox",
               "all"
             ]
+          },
+          "clearedResults": {
+            "type": "integer",
+            "description": "Result rows deleted (one per player per game)."
+          }
+        }
+      },
+      "AdminDeletedPlayed": {
+        "type": "object",
+        "required": [
+          "deletedGames",
+          "clearedResults"
+        ],
+        "properties": {
+          "deletedGames": {
+            "type": "integer"
           },
           "clearedResults": {
             "type": "integer",

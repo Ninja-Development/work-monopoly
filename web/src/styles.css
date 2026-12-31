@@ -247,6 +247,8 @@ table.fields .limits { display: block; color: var(--muted); font-size: 12px; }
 .board-table tr.podium.p2 .rank { color: #7b8794; }
 .board-table tr.podium.p3 .rank { color: #a0522d; }
 .board-table tr.me { background: #fffbe8; }
+.boards { display: flex; gap: 8px; }
+.boards button[aria-pressed='true'] { background: #2a6fdb; border-color: #2a6fdb; color: white; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; }
 
 /* ---- the organiser dashboard ---- */

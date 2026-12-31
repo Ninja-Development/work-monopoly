@@ -182,11 +182,15 @@ describe('selling buildings', () => {
     expect(r.state.bank).toEqual({ houses: 6, hotels: 11 });
   });
 
-  it('sells down further when the bank is short of houses', () => {
+  it('levels the whole set when the bank is short of houses', () => {
     const { state, ann } = withHouses([5, 5], { bank: { houses: 2, hotels: 10 } });
     const r = act(state, ann, { type: 'sell_building', spaceIndex: 1 });
-    expect(prop(r.state, 1).buildings).toBe(2);
-    expect(cash(r.state, ann)).toBe(1500 + 25 * 3); // hotel + two houses that couldn't be placed
-    expect(r.state.bank).toEqual({ houses: 0, hotels: 11 });
+    expect([prop(r.state, 1).buildings, prop(r.state, 3).buildings]).toEqual([1, 1]);
+    expect(cash(r.state, ann)).toBe(1500 + 25 * 8); // both hotels, less the two houses placed
+    expect(r.state.bank).toEqual({ houses: 0, hotels: 12 });
+    expect(r.events).toMatchObject([
+      { type: 'building_sold', spaceIndex: 1, buildings: 1, refund: 100 },
+      { type: 'building_sold', spaceIndex: 3, buildings: 1, refund: 100 },
+    ]);
   });
 });

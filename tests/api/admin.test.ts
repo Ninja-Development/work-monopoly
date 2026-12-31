@@ -283,3 +283,28 @@ describe('restarting the server', () => {
     expect(res.statusCode).toBe(501);
   });
 });
+
+describe('deleting all played games', () => {
+  it('removes finished games and every result, and keeps games in progress and players', async () => {
+    const w = world();
+    const { headers } = await login(w);
+    const done = await started(w);
+    const q = await w.app.inject({ method: 'POST', url: `/api/v1/games/${done.id}/leave`, headers: done.a.headers });
+    await w.app.inject({ method: 'POST', url: `/api/v1/games/${done.id}/leave/confirm`, headers: done.a.headers, payload: { confirmationCode: q.json().confirmationCode } });
+    const running = await started(w);
+    const players = (await call(w, headers, 'GET', '/players')).json().players.length;
+
+    const res = await call(w, headers, 'POST', '/games/delete-played');
+    expect(res.json()).toEqual({ deletedGames: 1, clearedResults: 2 });
+    expect((await call(w, headers, 'GET', '/games')).json().games.map((g: { id: string }) => g.id)).toEqual([running.id]);
+    expect((await w.app.inject({ url: `/api/v1/games/${done.id}`, headers: done.b.headers })).statusCode).toBe(404);
+    expect((await w.app.inject({ url: '/api/v1/leaderboard?scope=all', headers: done.b.headers })).json()).toMatchObject({ total: 0 });
+    expect((await call(w, headers, 'GET', '/players')).json().players).toHaveLength(players);
+    expect((await call(w, headers, 'POST', '/games/delete-played')).json()).toEqual({ deletedGames: 0, clearedResults: 0 });
+  });
+
+  it('needs the organiser', async () => {
+    const w = world();
+    expect((await call(w, {}, 'POST', '/games/delete-played')).statusCode).toBe(401);
+  });
+});

@@ -1,4 +1,5 @@
 import { BOARD, isOwnable, spacesInGroup } from '../data/board.js';
+import { MAX_OPEN_TRADES } from '../data/options.js';
 import { EngineError } from '../errors.js';
 import { getPlayer, getProperty, updatePlayer, updateProperty } from '../state.js';
 import type { ActionResult, ActionType, GameEvent, GameState, Money, PlayerId, Trade, TradeAssets } from '../types.js';
@@ -17,13 +18,15 @@ export function tradePhaseAllows(state: GameState): boolean {
 
 export const emptyAssets = (): TradeAssets => ({ cash: 0, properties: [], jailCards: [] });
 
+const atOfferLimit = (state: GameState, playerId: PlayerId) => state.trades.filter((t) => t.fromId === playerId).length >= MAX_OPEN_TRADES;
+
 /** Trade actions this player could take right now (any player, not just the one whose turn it is). */
 export function tradeActions(state: GameState, playerId: PlayerId): ActionType[] {
   if (!tradePhaseAllows(state)) return [];
   const me = state.players.find((p) => p.id === playerId);
   if (!me || me.bankrupt) return [];
   const actions: ActionType[] = [];
-  if (state.players.some((p) => p.id !== playerId && !p.bankrupt)) actions.push('propose_trade');
+  if (!atOfferLimit(state, playerId) && state.players.some((p) => p.id !== playerId && !p.bankrupt)) actions.push('propose_trade');
   if (state.trades.some((t) => t.toId === playerId)) actions.push('accept_trade', 'reject_trade');
   if (state.trades.some((t) => t.fromId === playerId)) actions.push('cancel_trade');
   return actions;
@@ -122,6 +125,8 @@ export function proposeTrade(
 ): ActionResult {
   const trade: Trade = { id: `trade-${state.nextTradeId}`, fromId, toId, give, receive, unmortgage, expiresAt: null };
   validateTrade(state, trade);
+  // Without a cap one player could bloat the game state, and every response, without limit.
+  if (atOfferLimit(state, fromId)) fail(`You already have ${MAX_OPEN_TRADES} offers waiting for an answer: withdraw one first`);
   return {
     state: { ...state, trades: [...state.trades, trade], nextTradeId: state.nextTradeId + 1 },
     events: [{ type: 'trade_proposed', trade }],

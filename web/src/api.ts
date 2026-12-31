@@ -43,8 +43,8 @@ export const api = {
   /** Games being played right now, oldest first. */
   liveGames: (token: string, signal?: AbortSignal) => call<{ games: GameSummary[]; total: number }>('/games', token, signal ? { signal } : {}),
   /** A page of the all-time standings, best first. */
-  leaderboard: (token: string, limit: number, offset: number, signal?: AbortSignal) =>
-    call<Leaderboard>(`/leaderboard?limit=${limit}&offset=${offset}`, token, signal ? { signal } : {}),
+  leaderboard: (token: string, scope: 'real' | 'sandbox', limit: number, offset: number, signal?: AbortSignal) =>
+    call<Leaderboard>(`/leaderboard?scope=${scope}&limit=${limit}&offset=${offset}`, token, signal ? { signal } : {}),
   game: (token: string, id: string) => call<GameView>(`/games/${encodeURIComponent(id)}`, token),
   /** Events after `after`, waiting up to `waitSeconds` for new ones. */
   events: (token: string, id: string, after: number, waitSeconds: number, signal: AbortSignal) =>

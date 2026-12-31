@@ -7,7 +7,7 @@ import type { GameService } from '../../store/gameService.js';
 import type { RateLimiter } from '../rateLimit.js';
 
 function bearer(req: FastifyRequest): string | undefined {
-  return req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  return /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
 }
 
 declare module 'fastify' {

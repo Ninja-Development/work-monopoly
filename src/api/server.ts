@@ -4,7 +4,7 @@ import { InMemoryGameRepository, type GameRepository } from '../store/gameReposi
 import { GameService, type Scheduler } from '../store/gameService.js';
 import type { RetentionPolicy } from '../store/retention.js';
 import { buildOpenApiDocument } from './openapi.js';
-import { registerErrorHandler } from './errors.js';
+import { registerErrorHandler, sendClientError, sendUnexpected } from './errors.js';
 import { registerGameRoutes } from './routes/games.js';
 import { RateLimiter, type RateLimits } from './rateLimit.js';
 import { AdminSessions, DEFAULT_ADMIN_PASSWORD } from './adminAuth.js';
@@ -33,7 +33,14 @@ export interface AppDeps {
 }
 
 export function buildApp(deps: AppDeps = {}) {
-  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? false });
+  const app = Fastify({
+    logger: deps.logger ?? false,
+    trustProxy: deps.trustProxy ?? false,
+    // Bad URLs are refused by the router, before the error handler: give them the same shape.
+    frameworkErrors: (err, _req, reply) => {
+      if (!sendClientError(err, reply)) void sendUnexpected(reply);
+    },
+  });
   const svc = new GameService(deps.repo ?? new InMemoryGameRepository(), deps.random ?? systemRandom, deps.now, deps.schedule, deps.retention ?? null, (r) =>
     app.log.info({ eventsPruned: r.eventsPruned, finishedGames: r.finished.length, idleLobbies: r.lobbies.length, idleGames: r.idle.length, expiredPlayers: r.players.length }, 'retention sweep'),
     deps.tokenTtlMs ?? 0,

@@ -6,7 +6,7 @@ import type { RateLimiter } from '../rateLimit.js';
 import { adminClearBody, adminLoginBody, adminRemovePlayerBody, adminUnbanBody, idParams } from '../schemas.js';
 import { z } from 'zod';
 
-const bearer = (req: FastifyRequest) => req.headers.authorization?.replace(/^Bearer\s+/i, '');
+const bearer = (req: FastifyRequest) => /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
 const playerParams = z.object({ id: z.string().min(1).max(100) });
 
 export interface AdminHooks {
@@ -52,6 +52,7 @@ export function registerAdminRoutes(app: FastifyInstance, svc: GameService, limi
       canRestart: hooks.restart !== undefined,
     }));
     admin.get('/api/v1/admin/games', async () => svc.adminGames());
+    admin.post('/api/v1/admin/games/delete-played', async () => svc.adminDeletePlayedGames());
     admin.post('/api/v1/admin/games/:id/restart', async (req) => svc.adminRestartGame(idParams.parse(req.params).id));
     admin.post('/api/v1/admin/games/:id/abort', async (req) => svc.adminAbortGame(idParams.parse(req.params).id));
     admin.post('/api/v1/admin/games/:id/delete', async (req) => svc.adminDeleteGame(idParams.parse(req.params).id));

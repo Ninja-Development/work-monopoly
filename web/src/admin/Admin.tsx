@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
+import { Boards } from '../Leaderboard';
 import { adminApi, adminSession, canAbort, canRestart, formatUptime, type AdminGame, type AdminPlayer, type Overview, type Scope } from './adminApi';
 
 const PHASE_LABEL: Record<string, string> = {
@@ -139,6 +140,16 @@ function Dashboard({ token, signOut }: { token: string; signOut: () => void }) {
         onRestart={(g) => void run(`Restart game ${g.id.slice(0, 8)}? Everyone starts again from scratch with the same players.`, () => adminApi.restartGame(token, g.id), () => 'Game restarted.')}
         onAbort={(g) => void run(`End game ${g.id.slice(0, 8)} without a result? Nobody is scored.`, () => adminApi.abortGame(token, g.id), () => 'Game ended.')}
         onDelete={(g) => void run(`Delete game ${g.id.slice(0, 8)} and its history? This cannot be undone.`, () => adminApi.deleteGame(token, g.id), () => 'Game deleted.')}
+        onDeletePlayed={() =>
+          void run(
+            'Delete ALL finished games, their history and both leaderboards? Games in progress and players are kept. This cannot be undone.',
+            () => adminApi.deletePlayedGames(token),
+            (r) => {
+              const { deletedGames, clearedResults } = r as { deletedGames: number; clearedResults: number };
+              return `Deleted ${deletedGames} finished game${deletedGames === 1 ? '' : 's'} and ${clearedResults} result${clearedResults === 1 ? '' : 's'}.`;
+            },
+          )
+        }
       />
       <PlayersTable
         players={data.players}
@@ -180,8 +191,8 @@ export function OverviewCards({ overview, onUnban }: { overview: Overview; onUnb
         <div className="stat"><b>{overview.games.lobby ?? 0}</b><span>open rooms</span></div>
         <div className="stat"><b>{overview.games.finished ?? 0}</b><span>finished games</span></div>
         <div className="stat"><b>{overview.players}</b><span>registered players</span></div>
-        <div className="stat"><b>{overview.leaderboardPlayers.real}</b><span>on the leaderboard</span></div>
-        <div className="stat"><b>{overview.leaderboardPlayers.sandbox}</b><span>on the sandbox board</span></div>
+        <div className="stat"><b>{overview.leaderboardPlayers.real}</b><span>on the tournament board</span></div>
+        <div className="stat"><b>{overview.leaderboardPlayers.sandbox}</b><span>on the practice board</span></div>
       </div>
       {overview.bannedNames.length > 0 && (
         <p className="muted">
@@ -195,10 +206,13 @@ export function OverviewCards({ overview, onUnban }: { overview: Overview; onUnb
   );
 }
 
-export function GamesTable({ games, onRestart, onAbort, onDelete }: { games: AdminGame[]; onRestart: (g: AdminGame) => void; onAbort: (g: AdminGame) => void; onDelete: (g: AdminGame) => void }) {
+export function GamesTable({ games, onRestart, onAbort, onDelete, onDeletePlayed }: { games: AdminGame[]; onRestart: (g: AdminGame) => void; onAbort: (g: AdminGame) => void; onDelete: (g: AdminGame) => void; onDeletePlayed: () => void }) {
   return (
     <section className="admin-section">
       <h2>Games <span className="count">{games.length}</span></h2>
+      <div className="actions">
+        <button className="danger" onClick={onDeletePlayed}>Delete all played games and stats</button>
+      </div>
       {games.length === 0 ? <p className="muted">No games.</p> : (
         <table className="admin-table">
           <thead><tr><th>Game</th><th>Status</th><th>Players</th><th></th></tr></thead>
@@ -251,13 +265,16 @@ export function PlayersTable({ players, onRemove }: { players: AdminPlayer[]; on
 }
 
 export function LeaderboardPanel({ overview, onClear }: { overview: Overview; onClear: (scope: Scope) => void }) {
+  const { real, sandbox } = overview.leaderboardPlayers;
   return (
     <section className="admin-section">
       <h2>Leaderboard</h2>
-      <p className="muted">{overview.leaderboardPlayers.real} players on the tournament board, {overview.leaderboardPlayers.sandbox} on the sandbox board. Clearing cannot be undone.</p>
+      <p className="muted">{real} players on the tournament board, {sandbox} on the practice board. Clearing cannot be undone.</p>
+      {/* Keyed by the counts so that clearing shows at once; opens on whichever board has something on it. */}
+      <Boards key={`${real}-${sandbox}`} initial={real === 0 && sandbox > 0 ? 'sandbox' : 'real'} />
       <div className="actions">
         <button className="danger" onClick={() => onClear('real')}>Clear tournament results</button>
-        <button className="danger" onClick={() => onClear('sandbox')}>Clear sandbox results</button>
+        <button className="danger" onClick={() => onClear('sandbox')}>Clear practice results</button>
         <button className="danger" onClick={() => onClear('all')}>Clear everything</button>
       </div>
     </section>

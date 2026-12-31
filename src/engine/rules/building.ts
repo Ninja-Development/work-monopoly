@@ -1,7 +1,7 @@
 import { BOARD, spacesInGroup } from '../data/board.js';
 import { EngineError } from '../errors.js';
 import { debtOf, getPlayer, getProperty, requireSpendable, updatePlayer, updateProperty } from '../state.js';
-import type { ActionResult, GameState, PlayerId } from '../types.js';
+import type { ActionResult, GameEvent, GameState, PlayerId, PropertyState } from '../types.js';
 import { startBuildingAuction } from './auction.js';
 import { ownsFullSet } from './rent.js';
 
@@ -120,29 +120,57 @@ export function build(state: GameState, playerId: PlayerId, spaceIndex: number):
   return { state: next, events: [{ type: 'building_built', playerId, spaceIndex, buildings: level, cost: space.houseCost }] };
 }
 
+/** Houses the bank can hand out now. One on offer at auction is spoken for until the auction ends. */
+const freeHouses = (state: GameState) => Math.max(0, state.bank.houses - (state.auction?.kind === 'house' ? 1 : 0));
+
+/**
+ * The colour set's levels after selling the hotel on `spaceIndex`. With four houses to spare the
+ * street simply drops to four. In a shortage that would leave the set uneven, so every building in
+ * the set that can't be matched by a house is sold: the houses there are get shared out evenly.
+ */
+function levelsAfterHotelSale(state: GameState, spaceIndex: number, group: PropertyState[]): number[] {
+  const free = freeHouses(state);
+  if (free >= HOTEL - 1) return group.map((p) => (p.spaceIndex === spaceIndex ? HOTEL - 1 : p.buildings));
+
+  const houses = group.reduce((sum, p) => sum + (p.buildings < HOTEL ? p.buildings : 0), free);
+  // Odd houses go to streets that already hold houses first, and to the street being sold last.
+  const rank = (p: PropertyState) => (p.spaceIndex === spaceIndex ? 2 : p.buildings === HOTEL ? 1 : 0);
+  const order = [...group].sort((a, b) => rank(a) - rank(b));
+  const spare = houses % group.length;
+  return group.map((p) => Math.min(p.buildings, Math.floor(houses / group.length) + (order.indexOf(p) < spare ? 1 : 0)));
+}
+
 /**
  * Sells one building back to the bank for half its cost.
- * Selling a hotel returns it and puts four houses back, if the bank has them. If the bank
- * is short of houses, the street drops to however many are available and the rest are sold.
+ * Selling a hotel returns it and puts four houses back. If the bank is short of houses, the whole
+ * colour set comes down evenly to what it can supply (see `levelsAfterHotelSale`), with a
+ * `building_sold` event for each street that changed.
  */
 export function sellBuilding(state: GameState, playerId: PlayerId, spaceIndex: number): ActionResult {
   const space = validateSellBuilding(state, playerId, spaceIndex);
-  const before = getProperty(state, spaceIndex)!.buildings;
-  const half = space.houseCost / 2;
+  const group = spacesInGroup(space.group).map((s) => getProperty(state, s.index)!);
+  const prop = getProperty(state, spaceIndex)!;
+  const levels =
+    prop.buildings === HOTEL
+      ? levelsAfterHotelSale(state, spaceIndex, group)
+      : group.map((p) => p.buildings - (p.spaceIndex === spaceIndex ? 1 : 0));
 
-  let after: number;
-  let bank = state.bank;
-  let refund: number;
-  if (before === HOTEL) {
-    after = Math.min(4, state.bank.houses);
-    refund = half * (1 + (4 - after)); // the hotel, plus any houses that can't be placed
-    bank = { houses: state.bank.houses - after, hotels: state.bank.hotels + 1 };
-  } else {
-    after = before - 1;
-    refund = half;
-    bank = { houses: state.bank.houses + 1, hotels: state.bank.hotels };
+  const houses = (level: number) => (level < HOTEL ? level : 0);
+  const hotels = (level: number) => (level === HOTEL ? 1 : 0);
+  let next = state;
+  const events: GameEvent[] = [];
+  // The street that was asked for is reported first.
+  for (const p of [prop, ...group.filter((q) => q.spaceIndex !== spaceIndex)]) {
+    const after = levels[group.findIndex((q) => q.spaceIndex === p.spaceIndex)]!;
+    if (after === p.buildings) continue;
+    const refund = (space.houseCost / 2) * (p.buildings - after);
+    const bank = {
+      houses: next.bank.houses + houses(p.buildings) - houses(after),
+      hotels: next.bank.hotels + hotels(p.buildings) - hotels(after),
+    };
+    next = updatePlayer({ ...next, bank }, playerId, (o) => ({ ...o, cash: o.cash + refund }));
+    next = updateProperty(next, p.spaceIndex, { buildings: after });
+    events.push({ type: 'building_sold', playerId, spaceIndex: p.spaceIndex, buildings: after, refund });
   }
-  const paid = updatePlayer(state, playerId, (p) => ({ ...p, cash: p.cash + refund }));
-  const next = updateProperty({ ...paid, bank }, spaceIndex, { buildings: after });
-  return { state: next, events: [{ type: 'building_sold', playerId, spaceIndex, buildings: after, refund }] };
+  return { state: next, events };
 }

@@ -1,3 +1,4 @@
+import { API_ERROR_CODES } from './errors.js';
 import { z } from 'zod';
 import type { ActionType, EngineErrorCode, GamePhase } from '../engine/index.js';
 import { eventComponents } from './eventSchemas.js';
@@ -57,7 +58,7 @@ const components: Record<string, Json> = {
         type: 'object',
         required: ['code', 'message'],
         properties: {
-          code: { type: 'string', description: 'Machine-readable. Engine rejections use the listed codes; VALIDATION_ERROR (400) and INTERNAL_ERROR (500) come from the API layer.', examples: ['NOT_YOUR_TURN'], enum: [...ERROR_CODES, 'VALIDATION_ERROR', 'INTERNAL_ERROR'] },
+          code: { type: 'string', description: 'Machine-readable. Engine rejections use the listed codes; VALIDATION_ERROR (400), NOT_FOUND (404), PAYLOAD_TOO_LARGE (413), UNSUPPORTED_MEDIA_TYPE (415) and INTERNAL_ERROR (500) come from the API layer.', examples: ['NOT_YOUR_TURN'], enum: [...ERROR_CODES, ...API_ERROR_CODES] },
           message: { type: 'string', description: 'Human-readable explanation.' },
         },
       },
@@ -352,6 +353,7 @@ const components: Record<string, Json> = {
   },
   AdminRemovedPlayer: { type: 'object', required: ['removedPlayerId', 'name', 'banned', 'leftGames'], properties: { removedPlayerId: str, name: str, banned: { type: 'boolean' }, leftGames: { type: 'array', items: str, description: 'Unfinished games they were taken out of.' } } },
   AdminCleared: { type: 'object', required: ['scope', 'clearedResults'], properties: { scope: { enum: ['real', 'sandbox', 'all'] }, clearedResults: { ...int, description: 'Result rows deleted (one per player per game).' } } },
+  AdminDeletedPlayed: { type: 'object', required: ['deletedGames', 'clearedResults'], properties: { deletedGames: int, clearedResults: { ...int, description: 'Result rows deleted (one per player per game).' } } },
   AdminOk: { type: 'object', description: 'A one-line confirmation. The key says what happened: `loggedOut`, `deleted`, `unbanned` or `restarting`.', additionalProperties: true },
   RoomList: { type: 'object', required: ['rooms'], properties: { rooms: { type: 'array', items: ref('Room') } } },
   QuickJoinResult: {
@@ -431,7 +433,7 @@ export const ROUTES: Route[] = [
   act('mortgage', 'Mortgage a property', 'Open to any player at any time. Buildings in the colour group must be sold first.', { body: spaceBody }),
   act('unmortgage', 'Lift a mortgage', 'Costs the mortgage value plus 10%. Not while the player owes a debt.', { body: spaceBody }),
   act('build', 'Build a house or hotel', 'Even building. If the bank is short of that building, starts a building auction instead; the winner gets a credit that builds for free. Not during an auction or while owing a debt.', { body: spaceBody }),
-  act('sell-building', 'Sell a house or hotel back to the bank', 'Refunds half the cost, evenly.', { body: spaceBody }),
+  act('sell-building', 'Sell a house or hotel back to the bank', 'Refunds half the cost, evenly. In a house shortage, selling a hotel levels the whole colour set down to what the bank can supply, with one building_sold event per street that changed.', { body: spaceBody }),
   act('pay-debt', 'Pay the debt you owe', 'The debtor need not be the turn player. For inherited mortgages, `unmortgage` lifts some outright instead of paying only the 10% interest.', { body: liftBody, bodyRequired: false }),
   act('declare-bankruptcy', 'Declare bankruptcy', 'Only while owing a debt. Assets go to the creditor, or the bank (properties are auctioned).'),
   act('end-turn', 'End your turn'),
@@ -452,6 +454,7 @@ export const ROUTES: Route[] = [
   { method: 'post', path: '/api/v1/admin/games/:id/restart', summary: 'Restart a game with the same players', description: 'Resets a running game to the start: the players who have not left sit down again with the starting cash, the board and decks are fresh, and the opening roll-off is done again. The game keeps its id and event numbering. A `game_restarted` event is followed by a `game_started`. Not allowed for a game still in the lobby or already finished.', tag: 'Admin', admin: true, rejects: 'admin', success: { status: '200', schema: 'ActionResult' } },
   { method: 'post', path: '/api/v1/admin/games/:id/abort', summary: 'End a game without a result', description: 'Finishes the game with no winner and no placements. Nobody is scored, and the players are free to join another game. A `game_aborted` event is sent.', tag: 'Admin', admin: true, rejects: 'admin', success: { status: '200', schema: 'ActionResult' } },
   { method: 'post', path: '/api/v1/admin/games/:id/delete', summary: 'Delete a game', description: 'Removes the game and its event history altogether. Results already recorded for it stay on the leaderboard.', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminOk' } },
+  { method: 'post', path: '/api/v1/admin/games/delete-played', summary: 'Delete all played games and stats', description: 'Removes every finished game with its event history, and every recorded result, so both leaderboards start empty. Games in progress, open rooms and registered players are kept. It cannot be undone.', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminDeletedPlayed' } },
   { method: 'get', path: '/api/v1/admin/players', summary: 'Every registered player', tag: 'Admin', admin: true, success: { status: '200', schema: 'AdminPlayerList' } },
   { method: 'post', path: '/api/v1/admin/players/:id/remove', summary: 'Remove (and optionally ban) a player', description: 'Takes the player out of every unfinished game (their assets go to the bank or their creditor, as if they had left), revokes their token and deletes the registration. With `ban` their name cannot be registered again (NAME_BANNED). Their recorded results stay: clear them with the leaderboard command.', tag: 'Admin', admin: true, body: adminRemovePlayerBody, bodyRequired: false, success: { status: '200', schema: 'AdminRemovedPlayer' } },
   { method: 'post', path: '/api/v1/admin/bans/remove', summary: 'Lift a ban on a name', tag: 'Admin', admin: true, body: adminUnbanBody, success: { status: '200', schema: 'AdminOk' } },

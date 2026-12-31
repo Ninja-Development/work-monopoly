@@ -49,7 +49,9 @@ export function leaveGame(state: GameState, playerId: PlayerId): ActionResult {
   const debt = debtOf(state, playerId);
   const creditorId = debt?.creditorId ?? null;
   // The space they were deciding whether to buy: it goes to auction like any declined purchase.
-  const undecided = state.phase === 'awaiting_buy_decision' && wasTurnPlayer ? leaver.position : null;
+  // An auction may have interrupted that decision, so look at the phase it will return to.
+  const interrupted = state.auction?.resumePhase ?? state.phase;
+  const undecided = interrupted === 'awaiting_buy_decision' && wasTurnPlayer ? leaver.position : null;
 
   const liq = liquidate({ ...state, debts: redirectDebtsOwedTo(state.debts, playerId) }, playerId, creditorId, debt?.payees ?? [], true);
   let next = liq.state;

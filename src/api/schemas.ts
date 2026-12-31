@@ -37,10 +37,30 @@ export const createBody = z
     if (o.bots !== undefined && o.bots > (o.maxPlayers ?? DEFAULT_OPTIONS.maxPlayers) - 1) ctx.addIssue({ code: 'custom', path: ['bots'], message: 'bots must leave a seat free for you: at most maxPlayers - 1' });
   })
   .default({});
+// Characters that show nothing, or change how the text around them is shown.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+// The two hidden characters that are a normal part of an emoji.
+const EMOJI_JOINERS = /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?)\uFE0F|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+/** Alphabets with letters that look alike. */
+const LOOKALIKE_SCRIPTS = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u];
+
+/** Text other players will read: it must be what it looks like. */
+const shown = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !HIDDEN.test(s.replace(EMOJI_JOINERS, '')), 'must not contain invisible or control characters')
+    .refine((s) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(s), 'must contain a visible character');
+
 /** The only requirement to register is a name; uniqueness is checked by the store (case-insensitively). */
-export const registerBody = z.object({ name: z.string().trim().min(1).max(40) });
+export const registerBody = z.object({
+  name: shown(40)
+    .refine((s) => LOOKALIKE_SCRIPTS.filter((script) => script.test(s.normalize('NFKC'))).length <= 1, 'must not mix Latin, Cyrillic and Greek letters'),
+});
 /** The player's name comes from their registration; the body only picks a board piece. */
-export const joinBody = z.object({ piece: z.string().trim().min(1).max(20) });
+export const joinBody = z.object({ piece: shown(20) });
 /** Query for the leaderboard. */
 export const leaderboardQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),

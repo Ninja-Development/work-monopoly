@@ -9,6 +9,9 @@ export interface ErrorInfo {
 /** HTTP status and meaning for every error code. (The statuses mirror src/api/errors.ts: anything not listed there is 422.) */
 export const ERRORS: ErrorInfo[] = [
   { code: 'VALIDATION_ERROR', status: 400, meaning: 'The body or query string is malformed or out of range. The message names the field.' },
+  { code: 'NOT_FOUND', status: 404, meaning: 'There is no such endpoint: check the method and path.' },
+  { code: 'PAYLOAD_TOO_LARGE', status: 413, meaning: 'The request body is too big.' },
+  { code: 'UNSUPPORTED_MEDIA_TYPE', status: 415, meaning: 'Send bodies as `application/json`.' },
   { code: 'NOT_REGISTERED', status: 401, meaning: 'No token, or one the engine does not know. Register first.' },
   { code: 'NOT_ADMIN', status: 401, meaning: 'Admin endpoints only: the admin token is missing or expired, or the password was wrong. Not used by players.' },
   { code: 'TOKEN_EXPIRED', status: 401, meaning: 'The token went unused for too long. Register again.' },

@@ -29,6 +29,8 @@ export const GO_SALARY = 200;
 export const JAIL_POSITION = 10;
 export const JAIL_FINE = 50;
 export const MAX_JAIL_TURNS = 3;
+/** How many trade offers one player may have waiting for an answer. */
+export const MAX_OPEN_TRADES = 10;
 export const DOUBLES_TO_JAIL = 3;
 /** Interest added to the mortgage value when a mortgage is lifted. */
 export const UNMORTGAGE_INTEREST_PERCENT = 10;
